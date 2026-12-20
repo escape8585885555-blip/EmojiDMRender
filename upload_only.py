@@ -102,12 +102,13 @@ def make_live_events(taskname: str, data: dict) -> LiveEvents:
 def build_videoinfo(path: str, vtype: str, streamer: StreamerInfo, title: str,
                     live_events: LiveEvents) -> VideoInfo:
     """
-    构建基础 VideoInfo，会话级字段（礼物统计、时间）由 live_events._backfill_video_info 统一填入。
+    构建基础 VideoInfo；会话级字段（礼物统计、stime/etime/totaltime 等）
+    由 upload_process 传入 live_events.session_data[_MANUAL_GROUP_ID] 给 uploader。
     """
     p = Path(path)
     st_stat = p.stat()
     media   = probe_media(str(p))
-    video_info = VideoInfo(
+    return VideoInfo(
         path       = str(p),
         dtype      = vtype,
         file_id    = uuid(),
@@ -121,14 +122,6 @@ def build_videoinfo(path: str, vtype: str, streamer: StreamerInfo, title: str,
         group_id   = _MANUAL_GROUP_ID,
         segment_id = 1,
     )
-
-    # 把 VideoInfo 注入 state_dict，让 _backfill_video_info 能找到它
-    live_events.state_dict.setdefault(_MANUAL_GROUP_ID, []).append({
-        vtype: {"status": "ready", "file": video_info, "wait": []}
-    })
-    # 统一回填会话级字段（礼物统计、stime/etime/totaltime 等）
-    live_events._backfill_video_info(_MANUAL_GROUP_ID)
-    return video_info
 
 
 # ── 上传流程 ──────────────────────────────────────────────
@@ -168,7 +161,13 @@ def upload_process(video_infos: list, account_config: dict, live_events: LiveEve
         raise ValueError(f"未知上传引擎: {engine_type}")
 
     # biliwebapi 失败时会多返回一个附加信息（如生成的封面路径），这里只取前两项
-    status, result = uploader.upload(video_infos, **cfg)[:2]
+    session = live_events.session_data.get(_MANUAL_GROUP_ID)
+    status, result = uploader.upload(
+        video_infos,
+        session=session,
+        output_dir=live_events.src_path,
+        **cfg,
+    )[:2]
 
     if status:
         logger.info(f"账号 {account} 上传成功: {result}")

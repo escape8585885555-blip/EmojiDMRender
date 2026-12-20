@@ -52,7 +52,10 @@ class DanmakuRender(): # 被 main.py 直接 DanmakuRender(config, logger=logger)
         plugin_configs = {
             'downloader': {},
             'render': {'nrenders': engine_args.get('nrenders', 1)},
-            'uploader': {'nuploaders': engine_args.get('nuploaders', 1)},
+            'uploader': {
+                'nuploaders': engine_args.get('nuploaders', 1),
+                'port': webui_cfg.get('port', ''),
+            },
             'cleaner': {
                 'resume_pending': engine_args.get('resume_pending', True),
                 'port': webui_cfg.get('port', ''),

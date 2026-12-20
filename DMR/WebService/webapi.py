@@ -261,6 +261,17 @@ class WebApi:
                     if renderer.delete_failed_task(task_id)
                     else ("任务已开始处理", 409)
                 )
+            if str(hold_id).startswith("upload:"):
+                uploader, task_id = self._failed_upload(taskname, hold_id)
+                if uploader is None:
+                    return "失败任务不存在或已被处理", 404
+                if result not in ("done", "__ignore__"):
+                    return "独立上传任务请使用重试、已完成或忽略", 400
+                return (
+                    ("success", 200)
+                    if uploader.delete_failed_task(task_id)
+                    else ("任务已开始处理", 409)
+                )
             # 提交前校验，当场打回错误：render/merge 回传的必须是真实存在的视频文件，
             # 否则错误路径会流进管线，在下游的上传/合并处炸出难排查的失败
             info = (getattr(self.engine, 'task_dict', {}) or {}).get(taskname) if self.engine else None
@@ -294,6 +305,15 @@ class WebApi:
                 return (
                     ("success", 200)
                     if renderer.retry_task(task_id)
+                    else ("任务已开始处理", 409)
+                )
+            if str(hold_id).startswith("upload:"):
+                uploader, task_id = self._failed_upload(taskname, hold_id)
+                if uploader is None:
+                    return "失败任务不存在或已被处理", 404
+                return (
+                    ("success", 200)
+                    if uploader.retry_task(task_id)
                     else ("任务已开始处理", 409)
                 )
             self.send_queue.put(PipeMessage(
@@ -1359,6 +1379,16 @@ class WebApi:
             return None, None
         return renderer, task_id
 
+    def _failed_upload(self, taskname, hold_id):
+        uploader = (
+            (getattr(self.engine, "plugin_dict", {}) or {}).get("uploader") or {}
+        ).get("class")
+        task_id = str(hold_id).partition(":")[2]
+        task = (getattr(uploader, "failed_tasks", {}) or {}).get(task_id)
+        if not task or _disp_task(task.get("source")) != taskname:
+            return None, None
+        return uploader, task_id
+
     def get_tasks_data(self):
         # Get Recording Tasks
         recording_tasks = []
@@ -1530,6 +1560,34 @@ class WebApi:
                     },
                 }
             )
+        uploader = (
+            (getattr(self.engine, "plugin_dict", {}) or {}).get("uploader") or {}
+        ).get("class")
+        if uploader:
+            active_upload_tasks = getattr(uploader, "upload_tasks", {}) or {}
+            for task_id, task in list((getattr(uploader, "failed_tasks", {}) or {}).items()):
+                if task_id in active_upload_tasks or task.get("_held_in_liveevents"):
+                    continue
+                t = task.get("updated_at") or task.get("created_at")
+                info = (
+                    uploader.build_failed_display_info(task)
+                    if hasattr(uploader, "build_failed_display_info")
+                    else {
+                        "files": [getattr(f, "path", None) for f in (task.get("files") or [])],
+                        "account": (task.get("args") or {}).get("account"),
+                        "error": str(task.get("error") or "上传失败，可点击重试"),
+                    }
+                )
+                held_tasks_list.append(
+                    {
+                        "task": _disp_task(task.get("source")),
+                        "hold_id": f"upload:{task_id}",
+                        "stage": "upload",
+                        "independent_upload": True,
+                        "time": t.strftime('%Y-%m-%d %H:%M:%S') if hasattr(t, 'strftime') else '',
+                        "info": info,
+                    }
+                )
         return {
             'recording_tasks'   : recording_tasks,
             # 四个阶段队列：每个含 active(进行中,带%/倒计时) + done(已完成子集)

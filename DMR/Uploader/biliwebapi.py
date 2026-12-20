@@ -94,7 +94,7 @@ class BiliWebApi:
 
 
     def login_by_biliuprs(self):
-        cookie_path = bili_login(cookies=self.cookies, account=self.account)
+        cookie_path = bili_login(cookies=self.cookies, account=self.account, interactive=False)
         with open(cookie_path, 'r', encoding='utf-8') as f:
             cookies = json.load(f)
         return cookies

@@ -3,8 +3,10 @@ import json
 import logging
 import os
 import requests
+import time
 from math import ceil
 from pathlib import Path
+from requests.adapters import HTTPAdapter
 
 from DMR.utils import replace_keywords
 from DMR.Cover import prepare_cover
@@ -22,6 +24,10 @@ logger = logging.getLogger(__name__)
 # AcFun 核心上传逻辑
 # ---------------------------------------------------------------------------
 
+_CHUNK_RETRY_BACKOFFS = (3, 6, 12, 20, 30, 30, 30)
+_AUX_RETRY_BACKOFFS = (5, 10, 20)
+
+
 class _AcFunClient:
     def __init__(self):
         self.stoped = False
@@ -38,6 +44,7 @@ class _AcFunClient:
             'Referer': 'https://member.acfun.cn/video/upload',
             'X-Requested-With': 'XMLHttpRequest',
         })
+        self.upload_session = self._create_upload_session()
         self.LOGIN_URL    = 'https://id.app.acfun.cn/rest/web/login/signin'
         self.TOKEN_URL    = 'https://member.acfun.cn/video/api/getKSCloudToken'
         self.FRAGMENT_URL = 'https://mediacloud.kuaishou.com/api/upload/fragment'
@@ -47,6 +54,33 @@ class _AcFunClient:
         self.C_DOUGA_URL  = 'https://member.acfun.cn/video/api/createDouga'
         self.QINIU_URL    = 'https://member.acfun.cn/common/api/getQiniuToken'
         self.GET_URL_AFTER= 'https://member.acfun.cn/common/api/getUrlAfterUpload'
+
+    @staticmethod
+    def _create_upload_session() -> requests.Session:
+        s = requests.Session()
+        adapter = HTTPAdapter(pool_connections=4, pool_maxsize=4)
+        s.mount('https://', adapter)
+        s.mount('http://', adapter)
+        return s
+
+    def _reset_upload_session(self):
+        old = getattr(self, 'upload_session', None)
+        if old is not None:
+            try:
+                old.close()
+            except Exception:
+                pass
+        self.upload_session = self._create_upload_session()
+
+    def _sleep_interruptible(self, seconds: float):
+        deadline = time.monotonic() + max(0.0, float(seconds))
+        while time.monotonic() < deadline:
+            if self.stoped:
+                raise InterruptedError('上传已停止')
+            remaining = deadline - time.monotonic()
+            time.sleep(min(1.0, max(0.0, remaining)))
+        if self.stoped:
+            raise InterruptedError('上传已停止')
 
     def login(self, username: str, password: str, cookie_file: str = ''):
         self._username = username
@@ -104,22 +138,38 @@ class _AcFunClient:
         else:
             raise RuntimeError(f'AcFun 登录失败: {r.text}')
 
-    def get_token(self, filename: str, filesize: int) -> tuple:
-        r = self.session.post(
-            url=self.TOKEN_URL,
-            data={'fileName': filename, 'size': filesize, 'template': '1'},
-        )
-        resp = r.json()
-        if 'taskId' not in resp:
-            raise RuntimeError(f'getKSCloudToken 失败: {r.text}')
-        return resp['taskId'], resp['token'], resp['uploadConfig']['partSize']
+    def get_token(self, filename: str, filesize: int, max_retries: int = 3) -> tuple:
+        last_err = None
+        for attempt in range(max_retries):
+            if self.stoped:
+                raise InterruptedError('上传已停止')
+            try:
+                r = self.session.post(
+                    url=self.TOKEN_URL,
+                    data={'fileName': filename, 'size': filesize, 'template': '1'},
+                    timeout=30,
+                )
+                resp = r.json()
+                if 'taskId' not in resp:
+                    raise RuntimeError(f'getKSCloudToken 失败: {r.text}')
+                return resp['taskId'], resp['token'], resp['uploadConfig']['partSize']
+            except requests.exceptions.RequestException as e:
+                last_err = e
+                if attempt >= max_retries - 1:
+                    raise
+                delay = _AUX_RETRY_BACKOFFS[min(attempt, len(_AUX_RETRY_BACKOFFS) - 1)]
+                logger.warning(f'getKSCloudToken 网络错误，第 {attempt + 1} 次重试（等待 {delay}s）: {e}')
+                self._sleep_interruptible(delay)
+        raise last_err
 
-    def upload_chunk(self, block: bytes, fragment_id: int, upload_token: str, pbar=None, max_retries: int = 5):
+    def upload_chunk(self, block: bytes, fragment_id: int, upload_token: str, pbar=None, max_retries: int = 8):
         if self.stoped:
             raise InterruptedError('上传已停止')
         for attempt in range(max_retries):
+            if self.stoped:
+                raise InterruptedError('上传已停止')
             try:
-                r = requests.post(
+                r = self.upload_session.post(
                     url=self.FRAGMENT_URL,
                     params={'fragment_id': fragment_id, 'upload_token': upload_token},
                     data=block,
@@ -131,19 +181,40 @@ class _AcFunClient:
                     return
                 else:
                     logger.warning(f'分块 {fragment_id + 1} 上传失败，第 {attempt + 1} 次重试: {r.text}')
+                    if attempt < max_retries - 1:
+                        self._sleep_interruptible(3)
             except requests.exceptions.RequestException as e:
+                self._reset_upload_session()
                 logger.warning(f'分块 {fragment_id + 1} 网络错误，第 {attempt + 1} 次重试: {e}')
                 if attempt == max_retries - 1:
                     raise
+                delay = _CHUNK_RETRY_BACKOFFS[min(attempt, len(_CHUNK_RETRY_BACKOFFS) - 1)]
+                self._sleep_interruptible(delay)
         raise RuntimeError(f'分块 {fragment_id + 1} 上传失败，已重试 {max_retries} 次')
 
-    def complete(self, fragment_count: int, upload_token: str):
-        r = requests.post(
-            url=self.COMPLETE_URL,
-            params={'fragment_count': fragment_count, 'upload_token': upload_token},
-        )
-        if r.json().get('result') != 1:
-            raise RuntimeError(f'complete 失败: {r.text}')
+    def complete(self, fragment_count: int, upload_token: str, max_retries: int = 3):
+        last_err = None
+        for attempt in range(max_retries):
+            if self.stoped:
+                raise InterruptedError('上传已停止')
+            try:
+                r = self.upload_session.post(
+                    url=self.COMPLETE_URL,
+                    params={'fragment_count': fragment_count, 'upload_token': upload_token},
+                    timeout=60,
+                )
+                if r.json().get('result') != 1:
+                    raise RuntimeError(f'complete 失败: {r.text}')
+                return
+            except requests.exceptions.RequestException as e:
+                last_err = e
+                self._reset_upload_session()
+                if attempt >= max_retries - 1:
+                    raise
+                delay = _AUX_RETRY_BACKOFFS[min(attempt, len(_AUX_RETRY_BACKOFFS) - 1)]
+                logger.warning(f'complete 网络错误，第 {attempt + 1} 次重试（等待 {delay}s）: {e}')
+                self._sleep_interruptible(delay)
+        raise last_err
 
     def upload_finish(self, task_id: int):
         for attempt in range(2):
@@ -412,6 +483,12 @@ class acfun:
     def stop(self):
         self.stoped = True
         self._client.stoped = True
+        upload_session = getattr(self._client, 'upload_session', None)
+        if upload_session is not None:
+            try:
+                upload_session.close()
+            except Exception:
+                pass
 
     def __del__(self):
         self.stop()

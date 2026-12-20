@@ -668,7 +668,7 @@ class LiveEvents(BaseEvents): # 被 class ReplayTask()初始化
                         out.append((gid, idx, vt))
         return out
 
-    def _add_hold(self, stage, group_id, segs, vtype, info, retry_msg=None):
+    def _add_hold(self, stage, group_id, segs, vtype, info, retry_msg=None, request_id=None):
         """登记一个挂起任务，返回 hold_id。info 是给人看的内容（各阶段不同）。
         retry_msg 是原始派发消息，供 WebUI「重试」时原样重发。"""
         hid = uuid()
@@ -681,6 +681,7 @@ class LiveEvents(BaseEvents): # 被 class ReplayTask()初始化
             "info": info,
             "time": datetime.now(),
             "retry_msg": retry_msg,
+            "request_id": request_id,
         }
         self.logger.warning(
             f"{self.name}: {stage} 失败，已挂起等待人工处理 (hold_id={hid})"
@@ -831,7 +832,8 @@ class LiveEvents(BaseEvents): # 被 class ReplayTask()初始化
             'error'  : str((message.data or {}).get('error') if isinstance(message.data, dict) else message.msg),
         }
         self._add_hold('upload', group_id, seg_idxs, vtype, info,
-                       retry_msg=self._dispatched.pop(message.request_id, None))
+                       retry_msg=self._dispatched.pop(message.request_id, None),
+                       request_id=message.request_id)
         return self.reconcile(group_id)
 
     def onRetry(self, message:PipeMessage):
@@ -859,7 +861,15 @@ class LiveEvents(BaseEvents): # 被 class ReplayTask()初始化
         self._dispatched[new_req] = new_msg
         self.held_tasks.pop(hold_id, None)
         self.logger.info(f'{self.name}: 重试挂起任务 {hold_id}（{stage}）')
-        return [new_msg]
+        followups = [new_msg]
+        if stage == 'upload' and hold.get('request_id'):
+            followups.append(PipeMessage(
+                source=f'replay/{self.name}',
+                target='uploader',
+                event='resolve_pending',
+                data={'request_id': hold['request_id']},
+            ))
+        return followups
 
     def onResume(self, message:PipeMessage):
         """人工回传结果：render/merge 给 mp4 路径、upload 给 'done' 走对应成功路径；
@@ -885,7 +895,15 @@ class LiveEvents(BaseEvents): # 被 class ReplayTask()初始化
             self.logger.warning(f'{self.name}: 已忽略挂起任务 {hold_id}（{stage}），该段不再参与后续处理')
             self._drop_cover((hold.get('info') or {}).get('cover'))
             self.held_tasks.pop(hold_id, None)
-            return self.reconcile(group_id)
+            followups = self.reconcile(group_id)
+            if stage == 'upload' and hold.get('request_id'):
+                followups.append(PipeMessage(
+                    source=f'replay/{self.name}',
+                    target='uploader',
+                    event='resolve_pending',
+                    data={'request_id': hold['request_id']},
+                ))
+            return followups
 
         if stage == 'render':
             seg_idx = hold['segs'][0]
@@ -911,7 +929,15 @@ class LiveEvents(BaseEvents): # 被 class ReplayTask()初始化
 
         self._drop_cover((hold.get('info') or {}).get('cover'))   # 生成的封面用完即删
         self.held_tasks.pop(hold_id, None)
-        return self.reconcile(group_id)
+        followups = self.reconcile(group_id)
+        if stage == 'upload' and hold.get('request_id'):
+            followups.append(PipeMessage(
+                source=f'replay/{self.name}',
+                target='uploader',
+                event='resolve_pending',
+                data={'request_id': hold['request_id']},
+            ))
+        return followups
 
     def _drop_cover(self, path):
         """删除生成的封面本地文件（仅上传挂起会带 cover；None/不存在都安全跳过）。"""
