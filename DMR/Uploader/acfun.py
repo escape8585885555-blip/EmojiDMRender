@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
+import hashlib
 import json
 import logging
 import os
+import re
 import requests
 import time
 from math import ceil
+from os.path import basename, splitext
 from pathlib import Path
 from requests.adapters import HTTPAdapter
 
@@ -32,6 +35,7 @@ class _AcFunClient:
     def __init__(self):
         self.stoped = False
         self.show_progress = False
+        self.last_cover_url = ''
         self._username = ''
         self._password = ''
         self._cookie_file = ''
@@ -218,7 +222,7 @@ class _AcFunClient:
 
     def upload_finish(self, task_id: int):
         for attempt in range(2):
-            r = self.session.post(url=self.FINISH_URL, data={'taskId': task_id})
+            r = self.session.post(url=self.FINISH_URL, data={'taskId': task_id}, timeout=30)
             if r.status_code == 401 and attempt == 0:
                 logger.warning('uploadFinish 返回 401，尝试重新登录...')
                 self._do_login()
@@ -232,6 +236,7 @@ class _AcFunClient:
             r = self.session.post(
                 url=self.C_VIDEO_URL,
                 data={'videoKey': video_key, 'fileName': filename, 'vodType': 'ksCloud'},
+                timeout=30,
             )
             if r.status_code == 401 and attempt == 0:
                 logger.warning('createVideo 返回 401，session 可能已过期，尝试重新登录...')
@@ -247,9 +252,11 @@ class _AcFunClient:
         """上传封面图片，返回封面 URL。image_path 为空时返回空字符串。"""
         if not image_path:
             return ''
+        if self.stoped:
+            raise InterruptedError('上传已停止')
 
         fname = os.path.basename(image_path)
-        r = self.session.post(self.QINIU_URL, json={'fileName': fname})
+        r = self.session.post(self.QINIU_URL, json={'fileName': fname}, timeout=30)
         r.raise_for_status()
         info = r.json()['info']
         upload_token = info['token']
@@ -266,7 +273,7 @@ class _AcFunClient:
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36',
         }
 
-        requests.get(f'{base}/resume', params={'upload_token': upload_token}).raise_for_status()
+        requests.get(f'{base}/resume', params={'upload_token': upload_token}, timeout=30).raise_for_status()
 
         with open(image_path, 'rb') as f:
             image_data = f.read()
@@ -276,23 +283,50 @@ class _AcFunClient:
             params={'upload_token': upload_token, 'fragment_id': 0},
             data=image_data,
             headers=headers,
+            timeout=30,
         ).raise_for_status()
 
         requests.post(
             f'{base}/complete',
             params={'fragment_count': 1, 'upload_token': upload_token},
             headers=headers,
+            timeout=30,
         ).raise_for_status()
 
         ra = self.session.post(
             self.GET_URL_AFTER,
             data={'bizFlag': 'web-douga-cover', 'token': upload_token, 'fileName': fname},
+            timeout=30,
         )
         ra.raise_for_status()
         j = ra.json()
         if j.get('result') != 0 or 'url' not in j:
             raise RuntimeError(f'getUrlAfterUpload 失败: {j}')
         return j['url']
+
+    def _upload_pending_cover(self, image_path: str, title: str = '',
+                              max_retries: int = 3, retry_delays=(2, 4)) -> str:
+        """上传本地封面，带重试；最终失败返回空字符串，不阻塞视频上传。"""
+        if not image_path:
+            return ''
+        last_err = None
+        for attempt in range(1, max_retries + 1):
+            if self.stoped:
+                raise InterruptedError('上传已停止')
+            try:
+                return self.upload_cover(image_path)
+            except InterruptedError:
+                raise
+            except Exception as e:
+                last_err = e
+                if attempt < max_retries and not self.stoped:
+                    delay = retry_delays[min(attempt - 1, len(retry_delays) - 1)]
+                    logger.warning(
+                        f'视频 {title} 封面上传失败 (第 {attempt}/{max_retries} 次): {e}，{delay}s 后重试'
+                    )
+                    self._sleep_interruptible(delay)
+        logger.error(f'视频 {title} 封面设置失败 (共尝试 {max_retries} 次): {last_err}, 跳过设置.')
+        return ''
 
     def create_douga(self, file_paths, title: str, channel_id: int,
                      cover: str = '', desc: str = '', dynamic: str = '',
@@ -304,6 +338,9 @@ class _AcFunClient:
             tags = []
         if isinstance(file_paths, str):
             file_paths = [file_paths]
+
+        self.last_cover_url = ''
+        cover_url = self._upload_pending_cover(cover, title=title) if cover else ''
 
         video_infos = []
         for idx, file_path in enumerate(file_paths):
@@ -341,7 +378,10 @@ class _AcFunClient:
             video_infos.append({'videoId': video_id, 'title': Path(file_path).stem})
             logger.info(f'[P{idx+1}] 上传完成，videoId={video_id}')
 
-        cover_url = self.upload_cover(cover)
+        if cover and not cover_url:
+            logger.info('视频上传完成，提交前补试上传封面...')
+            cover_url = self._upload_pending_cover(cover, title=title)
+        self.last_cover_url = cover_url
 
         data = {
             'title': title,
@@ -363,7 +403,7 @@ class _AcFunClient:
             data['originalDeclare'] = str(original_declare) if original_declare is not None else '1'
 
         for attempt in range(2):
-            r = self.session.post(url=self.C_DOUGA_URL, data=data)
+            r = self.session.post(url=self.C_DOUGA_URL, data=data, timeout=30)
             if r.status_code == 401 and attempt == 0:
                 logger.warning('createDouga 返回 401，尝试重新登录...')
                 self._do_login()
@@ -412,6 +452,32 @@ class acfun:
         self._client._cookie_file = cookie_file
         self.logger.info(f'AcFun 使用已保存的 cookie 登录 ({account})')
 
+    @staticmethod
+    def _safe_filename_part(value):
+        return re.sub(r'[\\/:*?"<>|]', '_', str(value or 'unknown'))
+
+    def _record_key(self, video_info):
+        file_id = video_info.get('file_id') or video_info.get('dm_video_id')
+        if not file_id:
+            file_id = hashlib.sha1(os.path.abspath(video_info['path']).encode('utf-8')).hexdigest()[:16]
+        return str(file_id)
+
+    def _rename_generated_cover(self, cover_file, video_info, account):
+        if not isinstance(cover_file, str) or not os.path.isfile(cover_file):
+            return cover_file
+        file_id = self._record_key(video_info)
+        token = hashlib.sha1(f'{file_id}|{account}'.encode('utf-8')).hexdigest()[:8]
+        video_stem = self._safe_filename_part(splitext(basename(video_info['path']))[0])
+        account_part = self._safe_filename_part(account)
+        ext = splitext(cover_file)[1] or '.jpg'
+        destination = os.path.join(
+            os.path.dirname(os.path.abspath(video_info['path'])),
+            f'{video_stem}__{account_part}__{token}{ext}',
+        )
+        if os.path.abspath(cover_file) != os.path.abspath(destination):
+            os.replace(cover_file, destination)
+        return destination
+
     def format_config(self, config: dict, video_info=None, session: dict=None) -> dict:
         config = config.copy()
         # 合并会话级"格式化标本"，供 replace_keywords 解析
@@ -451,6 +517,9 @@ class acfun:
             account=config.get('account', ''),
             context={**dict(files[0]), **(session or {})},
         )
+        if generated_cover and cover:
+            cover = self._rename_generated_cover(cover, files[0], config.get('account') or self.account)
+        gen_cover = cover if generated_cover else None
         cover = cover or ''
 
         try:
@@ -468,17 +537,23 @@ class acfun:
                 watermark_position=watermark_position,
                 watermark_signature=watermark_signature,
             )
-            if generated_cover:
-                try:
-                    os.remove(cover)
-                except OSError:
-                    pass
+            cover_failed = bool(cover and not getattr(self._client, 'last_cover_url', ''))
+            if gen_cover:
+                if cover_failed:
+                    self.logger.warning(
+                        f'视频已投稿成功 ({ac_id})，但封面上传失败，已保留本地封面文件供人工补传: {gen_cover}'
+                    )
+                else:
+                    try:
+                        os.remove(gen_cover)
+                    except OSError:
+                        pass
             return True, ac_id
         except InterruptedError:
-            return False, '上传被中止'
+            return False, '上传被中止', {'cover': gen_cover}
         except Exception as e:
             self.logger.exception(e)
-            return False, e
+            return False, e, {'cover': gen_cover}
 
     def stop(self):
         self.stoped = True
