@@ -5,7 +5,9 @@ import logging
 import os
 import re
 import requests
+import threading
 import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from math import ceil
 from os.path import basename, splitext
 from pathlib import Path
@@ -36,6 +38,10 @@ class _AcFunClient:
         self.stoped = False
         self.show_progress = False
         self.last_cover_url = ''
+        self._last_upload_config = {}
+        self._worker_local = threading.local()
+        self._worker_sessions_lock = threading.Lock()
+        self._worker_sessions = set()
         self._username = ''
         self._password = ''
         self._cookie_file = ''
@@ -60,9 +66,9 @@ class _AcFunClient:
         self.GET_URL_AFTER= 'https://member.acfun.cn/common/api/getUrlAfterUpload'
 
     @staticmethod
-    def _create_upload_session() -> requests.Session:
+    def _create_upload_session(pool_size: int = 4) -> requests.Session:
         s = requests.Session()
-        adapter = HTTPAdapter(pool_connections=4, pool_maxsize=4)
+        adapter = HTTPAdapter(pool_connections=pool_size, pool_maxsize=pool_size)
         s.mount('https://', adapter)
         s.mount('http://', adapter)
         return s
@@ -75,6 +81,49 @@ class _AcFunClient:
             except Exception:
                 pass
         self.upload_session = self._create_upload_session()
+
+    def _get_worker_upload_session(self) -> requests.Session:
+        s = getattr(self._worker_local, 'session', None)
+        if s is None:
+            s = self._create_upload_session(pool_size=2)
+            self._worker_local.session = s
+            with self._worker_sessions_lock:
+                self._worker_sessions.add(s)
+        return s
+
+    def _reset_worker_upload_session(self):
+        old = getattr(self._worker_local, 'session', None)
+        if old is not None:
+            with self._worker_sessions_lock:
+                self._worker_sessions.discard(old)
+            try:
+                old.close()
+            except Exception:
+                pass
+        s = self._create_upload_session(pool_size=2)
+        self._worker_local.session = s
+        with self._worker_sessions_lock:
+            self._worker_sessions.add(s)
+
+    def _close_worker_upload_sessions(self):
+        with self._worker_sessions_lock:
+            sessions = list(self._worker_sessions)
+            self._worker_sessions.clear()
+        for s in sessions:
+            try:
+                s.close()
+            except Exception:
+                pass
+        self._worker_local = threading.local()
+
+    def close_upload_sessions(self):
+        old = getattr(self, 'upload_session', None)
+        if old is not None:
+            try:
+                old.close()
+            except Exception:
+                pass
+        self._close_worker_upload_sessions()
 
     def _sleep_interruptible(self, seconds: float):
         deadline = time.monotonic() + max(0.0, float(seconds))
@@ -156,6 +205,7 @@ class _AcFunClient:
                 resp = r.json()
                 if 'taskId' not in resp:
                     raise RuntimeError(f'getKSCloudToken 失败: {r.text}')
+                self._last_upload_config = resp.get('uploadConfig') or {}
                 return resp['taskId'], resp['token'], resp['uploadConfig']['partSize']
             except requests.exceptions.RequestException as e:
                 last_err = e
@@ -166,18 +216,38 @@ class _AcFunClient:
                 self._sleep_interruptible(delay)
         raise last_err
 
-    def upload_chunk(self, block: bytes, fragment_id: int, upload_token: str, pbar=None, max_retries: int = 8):
+    def _resolve_upload_threads(self, threads, fragment_count: int) -> int:
+        if threads is not None:
+            try:
+                resolved = max(1, min(int(threads), 8))
+            except (TypeError, ValueError):
+                resolved = 4
+        else:
+            parallel = (self._last_upload_config or {}).get('parallel')
+            try:
+                parallel_int = int(parallel) if parallel is not None else 0
+            except (TypeError, ValueError):
+                parallel_int = 0
+            if parallel_int > 0:
+                resolved = max(1, min(parallel_int, 6))
+            else:
+                resolved = 4
+        return min(resolved, max(1, fragment_count))
+
+    def upload_chunk(self, block: bytes, fragment_id: int, upload_token: str,
+                     pbar=None, max_retries: int = 8, use_worker_session: bool = False):
         if self.stoped:
             raise InterruptedError('上传已停止')
         for attempt in range(max_retries):
             if self.stoped:
                 raise InterruptedError('上传已停止')
             try:
-                r = self.upload_session.post(
+                sess = self._get_worker_upload_session() if use_worker_session else self.upload_session
+                r = sess.post(
                     url=self.FRAGMENT_URL,
                     params={'fragment_id': fragment_id, 'upload_token': upload_token},
                     data=block,
-                    timeout=120,
+                    timeout=(10, 30),
                 )
                 if r.json()['result'] == 1:
                     if pbar:
@@ -188,7 +258,10 @@ class _AcFunClient:
                     if attempt < max_retries - 1:
                         self._sleep_interruptible(3)
             except requests.exceptions.RequestException as e:
-                self._reset_upload_session()
+                if use_worker_session:
+                    self._reset_worker_upload_session()
+                else:
+                    self._reset_upload_session()
                 logger.warning(f'分块 {fragment_id + 1} 网络错误，第 {attempt + 1} 次重试: {e}')
                 if attempt == max_retries - 1:
                     raise
@@ -333,7 +406,7 @@ class _AcFunClient:
                      tags: list = None, creation_type: int = 1,
                      original_link_url: str = '', original_declare=None,
                      watermark_position: int = 3, watermark_signature: bool = False,
-                     progress_cb=None) -> str:
+                     progress_cb=None, threads: int = None) -> str:
         if tags is None:
             tags = []
         if isinstance(file_paths, str):
@@ -350,28 +423,96 @@ class _AcFunClient:
             file_size = os.path.getsize(file_path)
             task_id, token, part_size = self.get_token(file_name, file_size)
             fragment_count = ceil(file_size / part_size)
+            workers = self._resolve_upload_threads(threads, fragment_count)
 
-            logger.info(f'[P{idx+1}] 开始上传: {file_name} ({file_size / 1024**3:.2f} GB, {fragment_count} 块)')
+            logger.info(
+                f'[P{idx+1}] 开始上传: {file_name} '
+                f'({file_size / 1024**3:.2f} GB, {fragment_count} 块, {workers} 线程)'
+            )
             if self.show_progress and tqdm:
                 pbar = tqdm(total=fragment_count, desc=f'[P{idx+1}] {file_name}', unit='块', ncols=80)
             else:
                 pbar = None
             try:
-                with open(file_path, 'rb') as f:
-                    for fragment_id in range(fragment_count):
-                        chunk_data = f.read(part_size)
-                        if not chunk_data:
-                            break
-                        self.upload_chunk(chunk_data, fragment_id, token, pbar)
-                        if progress_cb:   # 回报百分比给 WebUI（按已传分块数算）
+                if workers <= 1:
+                    with open(file_path, 'rb') as f:
+                        for fragment_id in range(fragment_count):
+                            chunk_data = f.read(part_size)
+                            if not chunk_data:
+                                break
+                            self.upload_chunk(chunk_data, fragment_id, token, pbar)
+                            if progress_cb:   # 回报百分比给 WebUI（按已传分块数算）
+                                try:
+                                    progress_cb(int((fragment_id + 1) / fragment_count * 100),
+                                                idx + 1, len(file_paths))
+                                except Exception:
+                                    pass
+                else:
+                    completed_chunks = 0
+                    max_in_flight = workers * 2
+                    in_flight = set()
+
+                    def _collect_done(done_futures):
+                        nonlocal completed_chunks
+                        first_err = None
+                        for fut in done_futures:
                             try:
-                                progress_cb(int((fragment_id + 1) / fragment_count * 100),
-                                            idx + 1, len(file_paths))
-                            except Exception:
-                                pass
+                                fut.result()
+                            except Exception as e:
+                                if first_err is None:
+                                    first_err = e
+                            else:
+                                completed_chunks += 1
+                                if pbar:
+                                    pbar.update(1)
+                                if progress_cb:
+                                    try:
+                                        progress_cb(
+                                            int(completed_chunks / fragment_count * 100),
+                                            idx + 1,
+                                            len(file_paths),
+                                        )
+                                    except Exception:
+                                        pass
+                        if first_err is not None:
+                            for pending_fut in in_flight:
+                                pending_fut.cancel()
+                            raise first_err
+
+                    with ThreadPoolExecutor(max_workers=workers) as executor:
+                        try:
+                            with open(file_path, 'rb') as f:
+                                for fragment_id in range(fragment_count):
+                                    if self.stoped:
+                                        raise InterruptedError('上传已停止')
+                                    chunk_data = f.read(part_size)
+                                    if not chunk_data:
+                                        break
+                                    fut = executor.submit(
+                                        self.upload_chunk,
+                                        chunk_data,
+                                        fragment_id,
+                                        token,
+                                        None,
+                                        8,
+                                        True,
+                                    )
+                                    in_flight.add(fut)
+                                    if len(in_flight) >= max_in_flight:
+                                        done, in_flight = wait(in_flight, return_when=FIRST_COMPLETED)
+                                        _collect_done(done)
+                            while in_flight:
+                                done, in_flight = wait(in_flight, return_when=FIRST_COMPLETED)
+                                _collect_done(done)
+                        except Exception:
+                            for pending_fut in in_flight:
+                                pending_fut.cancel()
+                            raise
             finally:
                 if pbar:
                     pbar.close()
+                if workers > 1:
+                    self._close_worker_upload_sessions()
 
             self.complete(fragment_count, token)
             video_id = self.create_video(task_id, file_name)
@@ -536,6 +677,7 @@ class acfun:
                 progress_cb=progress_cb,
                 watermark_position=watermark_position,
                 watermark_signature=watermark_signature,
+                threads=config.get('threads'),
             )
             cover_failed = bool(cover and not getattr(self._client, 'last_cover_url', ''))
             if gen_cover:
@@ -558,12 +700,7 @@ class acfun:
     def stop(self):
         self.stoped = True
         self._client.stoped = True
-        upload_session = getattr(self._client, 'upload_session', None)
-        if upload_session is not None:
-            try:
-                upload_session.close()
-            except Exception:
-                pass
+        self._client.close_upload_sessions()
 
     def __del__(self):
         self.stop()
