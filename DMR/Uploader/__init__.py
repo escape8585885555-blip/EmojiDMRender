@@ -503,7 +503,7 @@ class Uploader():
             task['updated_at'] = datetime.now()
             self._save_pending_locked()
         try:
-            upload_args = task['args']  # 重要参数传入biliwebapi和biliuprs（初始化+upload函数）
+            upload_args = task['args']  # 重要参数传入上传器（初始化 + upload 函数）
             upload_group:str = task['upload_group']
 
             # 先短持锁查池；未命中时在锁外实例化上传器，避免网络/登录 I/O 阻塞全局入队、停止与 WebUI

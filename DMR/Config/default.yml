@@ -11,8 +11,6 @@ executable_tools_path:
   ffmpeg: ~
   # ffprobe 可执行文件路径，例如 C:/ffmpeg/bin/ffprobe.exe
   ffprobe: ~
-  # biliup 可执行文件路径（用于 B站扫码登录与刷新凭证），例如 tools/biliup.exe
-  biliup: ~
 
 # 主程序磁盘日志配置（WebUI 使用独立内存环形缓冲区，不受这里的路径和级别影响）。
 #

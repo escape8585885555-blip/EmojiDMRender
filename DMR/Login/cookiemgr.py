@@ -1,13 +1,13 @@
 import json
 import os
-import subprocess
 import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from DMR.utils.logintools import bili_islogin
-from DMR.utils.toolsmgr import ToolsList
+import requests
+
+from DMR.Login import bili_auth
 
 # .login_info 里文件名前缀 <-> 平台的对应关系，登录脚本和网页端共用这一份
 PLATFORM_PREFIXES = {
@@ -72,8 +72,11 @@ def load_cookie_dict(path) -> Dict[str, str]:
     return data
 
 
-# 网页端发起的浏览器登录在后台线程里跑（要等用户扫码），这里记录每个账号的进度
-_LOGIN_JOBS: Dict[str, Dict[str, str]] = {}
+# 网页端发起的登录在后台线程里跑（要等用户扫码），这里记录每个账号的进度与取消信号
+_LOGIN_JOBS: Dict[str, Dict[str, Any]] = {}
+_LOGIN_CANCEL: Dict[str, threading.Event] = {}
+_BILI_QR_TIMEOUT = 180
+_BILI_QR_POLL_INTERVAL = 2.0
 
 
 class CookieManager:
@@ -176,57 +179,119 @@ class CookieManager:
         if not path.exists():
             return False, f'找不到 cookie 文件: {path}'
 
-        ok = bili_islogin(str(path))
-        return ok, ('续期成功' if ok else '续期失败，cookie 可能已彻底失效，需要重新登录')
+        status, detail = bili_auth.refresh_cookie(str(path))
+        if status == 'ok':
+            return True, '续期成功'
+        return False, f'续期失败（{detail}）'
 
     @staticmethod
-    def _bili_login(account: str) -> Tuple[bool, str]:
-        """B站沿用 biliup-rs 登录（登录信息里带刷新令牌，之后才能一键更新）：
-        在电脑上弹出一个命令行窗口让用户扫码。"""
-        path = LOGIN_INFO_DIR / f"{PLATFORM_PREFIXES['bilibili']}{account}.json"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        command = [ToolsList.get('biliup'), '-u', str(path), 'login']
-        if os.name != 'nt':
-            return False, '只有 Windows 能从网页端弹出登录窗口，请在终端运行：' + ' '.join(command)
-        proc = subprocess.Popen(command, creationflags=subprocess.CREATE_NEW_CONSOLE)
-        try:
-            proc.wait(timeout=600)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            return False, '10 分钟内没有完成登录，已取消'
-        if path.exists() and bili_islogin(str(path)):
-            return True, f'B站登录成功，已保存到 {path}'
-        return False, 'B站登录没有完成（窗口被关闭或扫码失败）'
+    def cancel_login(filename: str) -> None:
+        """取消正在进行的 B站扫码登录轮询（不影响浏览器窗口登录）。"""
+        event = _LOGIN_CANCEL.pop(filename, None)
+        if event is None:
+            return
+        event.set()
+        job = _LOGIN_JOBS.get(filename)
+        if job and job.get('state') == 'running':
+            _LOGIN_JOBS[filename] = {'state': 'error', 'message': '已取消登录'}
+
+    @staticmethod
+    def _poll_bili_login(filename: str, account: str, auth_code: str, qr_image: str, cancel_event: threading.Event) -> None:
+        path = LOGIN_INFO_DIR / filename
+        deadline = time.monotonic() + _BILI_QR_TIMEOUT
+        while not cancel_event.is_set():
+            if time.monotonic() >= deadline:
+                _LOGIN_CANCEL.pop(filename, None)
+                _LOGIN_JOBS[filename] = {'state': 'error', 'message': '二维码已过期，请重新点击开始登录'}
+                return
+            try:
+                status, result = bili_auth.poll_qrcode(auth_code)
+            except requests.RequestException:
+                # 瞬时网络抖动，继续轮询直到超时或取消
+                cancel_event.wait(_BILI_QR_POLL_INTERVAL)
+                continue
+            except Exception as e:
+                _LOGIN_CANCEL.pop(filename, None)
+                _LOGIN_JOBS[filename] = {'state': 'error', 'message': f'B站扫码登录异常: {e}'}
+                return
+
+            if cancel_event.is_set():
+                return
+            if status == 'ok':
+                try:
+                    saved = bili_auth.save_bili_cookie(path, result)
+                except Exception as e:
+                    _LOGIN_CANCEL.pop(filename, None)
+                    _LOGIN_JOBS[filename] = {'state': 'error', 'message': f'保存 B站 Cookie 失败: {e}'}
+                    return
+                _LOGIN_CANCEL.pop(filename, None)
+                _LOGIN_JOBS[filename] = {'state': 'ok', 'message': f'B站登录成功，已保存到 {saved}'}
+                return
+            if status == 'scanned':
+                _LOGIN_JOBS[filename] = {
+                    'state': 'running',
+                    'message': str(result),
+                    'qr_image': qr_image,
+                }
+            elif status == 'waiting':
+                _LOGIN_JOBS[filename] = {
+                    'state': 'running',
+                    'message': '请使用 B站手机 App 扫描下方二维码登录（3 分钟内有效）',
+                    'qr_image': qr_image,
+                }
+            else:
+                _LOGIN_CANCEL.pop(filename, None)
+                _LOGIN_JOBS[filename] = {'state': 'error', 'message': str(result)}
+                return
+
+            cancel_event.wait(_BILI_QR_POLL_INTERVAL)
 
     @staticmethod
     def start_login(platform: str, account: str) -> Tuple[bool, str]:
-        """在后台线程打开登录窗口让用户扫码；进度用 login_status 查询。"""
+        """在后台线程执行登录（B站直接弹窗扫码，其余平台打开浏览器）；进度用 login_status 查询。"""
         if platform != 'bilibili' and platform not in browser_login.SPECS:
             return False, f'不支持网页端登录的平台: {platform}'
         account = (account or '').strip()
         if not account or any(ch in account for ch in '\\/:*?"<>|'):
             return False, '账号名不能为空，也不能包含 \\ / : * ? " < > |'
         filename = f'{PLATFORM_PREFIXES[platform]}{account}.json'
+
+        if platform == 'bilibili':
+            # 若同名账号正在扫码，先取消旧轮询再申请新二维码
+            CookieManager.cancel_login(filename)
+            try:
+                qr_url, auth_code = bili_auth.request_qrcode()
+                qr_image = bili_auth.make_qr_data_uri(qr_url)
+            except Exception as e:
+                return False, f'获取B站二维码失败: {e}'
+            cancel_event = threading.Event()
+            _LOGIN_CANCEL[filename] = cancel_event
+            _LOGIN_JOBS[filename] = {
+                'state': 'running',
+                'message': '请使用 B站手机 App 扫描下方二维码登录（3 分钟内有效）',
+                'qr_image': qr_image,
+            }
+            threading.Thread(
+                target=CookieManager._poll_bili_login,
+                args=(filename, account, auth_code, qr_image, cancel_event),
+                daemon=True,
+            ).start()
+            return True, filename
+
         if _LOGIN_JOBS.get(filename, {}).get('state') == 'running':
             return False, '这个账号正在登录中'
-        if platform == 'bilibili':
-            hint = '已在电脑上打开一个命令行窗口：用方向键选“扫码登录”回车，再用B站手机App扫码（10 分钟内）'
-        else:
-            hint = '已在电脑上打开浏览器：请在 10 分钟内登录，登录完成后关掉浏览器窗口，程序就会保存'
+        hint = '已在电脑上打开浏览器：请在 10 分钟内登录，登录完成后关掉浏览器窗口，程序就会保存'
         _LOGIN_JOBS[filename] = {'state': 'running', 'message': hint}
 
         def run():
-            if platform == 'bilibili':
-                ok, message = CookieManager._bili_login(account)
-            else:
-                ok, message = browser_login.login(platform, account)
+            ok, message = browser_login.login(platform, account)
             _LOGIN_JOBS[filename] = {'state': 'ok' if ok else 'error', 'message': message}
 
         threading.Thread(target=run, daemon=True).start()
         return True, filename
 
     @staticmethod
-    def login_status(filename: str) -> Dict[str, str]:
+    def login_status(filename: str) -> Dict[str, Any]:
         return _LOGIN_JOBS.get(filename, {'state': 'none', 'message': ''})
 
 

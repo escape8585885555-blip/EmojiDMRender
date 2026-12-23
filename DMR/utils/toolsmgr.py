@@ -11,7 +11,7 @@ import zipfile
 import subprocess
 
 
-__all__ = ('check_ffmpeg','check_biliup','ToolsList')
+__all__ = ('check_ffmpeg', 'ToolsList')
 
 def check_ffmpeg():
     if os.path.exists('tools/ffmpeg.exe') and os.path.exists('tools/ffprobe.exe'):
@@ -74,85 +74,13 @@ def check_ffmpeg():
         print("FFmpeg 未正确安装，请参考安装文档.")
         exit(0)
 
-def check_biliup():
-    if os.path.exists("./tools/biliup.exe"):
-        ToolsList.set('biliup', 'tools/biliup.exe')
-        return True
-    elif os.path.exists("./tools/biliup"):
-        ToolsList.set('biliup', 'tools/biliup')
-        return True
-
-    try:
-        proc = subprocess.Popen(['biliup', 'upload', '-help'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        if proc.wait() == 0:
-            ToolsList.set('biliup', "biliup")
-            return True
-    except Exception:
-        pass
-
-    if sys.platform == 'win32':
-        if not os.access("./tools/biliup.exe", os.F_OK):
-            input("Biliup未正确安装, 回车自动安装:")
-
-            import requests
-            r = requests.get('https://github.com/biliup/biliup/releases/download/v1.1.28/biliupR-v1.1.28-x86_64-windows.zip', stream=True)
-
-            # 下载
-            content = b''
-            for i, chunk in enumerate(r.iter_content(1024*64)):
-                print(f'\r已下载{i/16:.1f}MB.', end='')
-                content += chunk
-            print('')
-
-            # 写入文件
-            os.makedirs('.temp', exist_ok=True)
-            with open('.temp/biliuprs.zip', 'wb') as f:
-                f.write(content)
-            
-            # 检测文件完整性
-            try:
-                f = zipfile.ZipFile('.temp/biliuprs.zip', 'r')
-            except Exception as e:
-                print("Biliup 安装过程出错，请检查网络连接或参考教程自行下载！")
-                exit(0)
-
-            # 解压
-            for file in f.namelist():
-                f.extract(file, '.temp')
-            f.close()
-
-            file_dir = [f for f in os.listdir('.temp') if 'biliupR-' in f]
-            file_dir = sorted(file_dir)[-1]
-
-            # 文件归位
-            os.makedirs('./tools', exist_ok=True)
-            shutil.move(f'.temp/{file_dir}/biliup.exe', './tools/biliup.exe')
-
-            # 删除下载文件
-            shutil.rmtree(f'.temp/{file_dir}')
-            os.remove('.temp/biliuprs.zip')
-
-            print("Biliup 安装完成.")
-        ToolsList.set('biliup', "tools/biliup.exe")
-        return True
-    
-    else:
-        if not os.path.exists("tools/biliup"):
-            print("biliup未正确安装，请参考教程安装biliup！")
-            exit(0)
-        ToolsList.set('biliup', "tools/biliup")
-        return True
-    return 
-
 class ToolsList(dict):
     _tools = {}
 
     @classmethod
     def get(cls, name:str, auto_install=True):
         if not cls._tools.get(name) and auto_install:
-            if name == 'biliup':
-                check_biliup()
-            elif name == 'ffmpeg' or name == 'ffprobe':
+            if name == 'ffmpeg' or name == 'ffprobe':
                 check_ffmpeg()
 
         return cls._tools.get(name)

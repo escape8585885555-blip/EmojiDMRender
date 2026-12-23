@@ -77,7 +77,10 @@
                 <input id="login-account" placeholder="输入账号备注名">
             </label>
             <div class="dmr-hint">名字只用来区分账号，会成为文件名：.login_info/<span id="login-file-hint">b站_名字</span>.json</div>
-            <div class="dmr-hint">AcFun/抖音/斗鱼：会打开一个全新的浏览器窗口，登录完成后关掉窗口即可保存。</div>
+            <div class="dmr-hint">B站：点击开始登录后直接在本弹窗内扫码登录；AcFun/抖音/斗鱼：会打开浏览器窗口，登录完成后关掉窗口即可保存。</div>
+            <div id="login-qr-wrap" style="display:none;justify-content:center;padding:8px 0;">
+                <img id="login-qr-img" alt="B站登录二维码" style="width:192px;height:192px;background:#fff;border-radius:8px;padding:6px;box-sizing:border-box;">
+            </div>
             <div id="login-msg" style="min-height:1.1em;font-size:0.8rem;white-space:pre-wrap;color:var(--text-muted);"></div>
         </div>
         <div class="dmr-modal-foot between">
@@ -1805,6 +1808,27 @@
 
     var COOKIE_PREFIX = { 'bilibili': 'b站_', 'acfun': 'A站_', 'douyin': '抖音_', 'douyu': '斗鱼_' };
     var loginRunning = false;
+    var loginFilename = '';
+    var loginPollTimer = null;
+
+    function clearLoginPoll() {
+        if (loginPollTimer) {
+            clearTimeout(loginPollTimer);
+            loginPollTimer = null;
+        }
+    }
+
+    function setLoginQr(dataUri) {
+        var wrap = document.getElementById('login-qr-wrap');
+        var img = document.getElementById('login-qr-img');
+        if (dataUri) {
+            img.src = dataUri;
+            wrap.style.display = 'flex';
+        } else {
+            img.removeAttribute('src');
+            wrap.style.display = 'none';
+        }
+    }
 
     function setLoginMsg(text, color) {
         var el = document.getElementById('login-msg');
@@ -1828,7 +1852,10 @@
         sel.disabled = input.disabled = fixed;
         document.getElementById('login-title').textContent = fixed ? '重新登录' : '新增账号';
         document.getElementById('login-start-btn').disabled = loginRunning;
-        if (!loginRunning) setLoginMsg('');
+        if (!loginRunning) {
+            setLoginMsg('');
+            setLoginQr('');
+        }
         updateLoginFileHint();
         document.getElementById('login-overlay').style.display = 'flex';
         if (!fixed) input.focus();
@@ -1836,6 +1863,16 @@
 
     function closeLoginDialog() {
         document.getElementById('login-overlay').style.display = 'none';
+        if (loginRunning && loginFilename) {
+            var fn = loginFilename;
+            clearLoginPoll();
+            loginRunning = false;
+            loginFilename = '';
+            document.getElementById('login-start-btn').disabled = false;
+            setLoginQr('');
+            setLoginMsg('');
+            fetch('/api/cookies/login_cancel/' + encodeURIComponent(fn), { method: 'POST' }).catch(function () {});
+        }
     }
 
     function submitLoginDialog() {
@@ -1843,9 +1880,12 @@
         var platform = document.getElementById('login-platform').value;
         var account = document.getElementById('login-account').value.trim();
         if (!account) { setLoginMsg('请先起一个名字', 'var(--danger-color)'); return; }
+        clearLoginPoll();
         loginRunning = true;
+        loginFilename = '';
+        setLoginQr('');
         document.getElementById('login-start-btn').disabled = true;
-        setLoginMsg('正在打开登录窗口…');
+        setLoginMsg(platform === 'bilibili' ? '正在获取 B站登录二维码…' : '正在打开登录窗口…');
         fetch('/api/cookies/login', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -1854,30 +1894,40 @@
             .then(function (r) { return r.json(); })
             .then(function (d) {
                 if (!d.ok) { finishLogin(d.message || '登录失败', false); return; }
+                loginFilename = d.filename;
                 pollLogin(d.filename);
             })
             .catch(function (e) { finishLogin('请求失败: ' + e, false); });
     }
 
     function finishLogin(message, ok) {
+        clearLoginPoll();
         loginRunning = false;
+        loginFilename = '';
+        setLoginQr('');
         document.getElementById('login-start-btn').disabled = false;
         setLoginMsg(message, ok ? 'var(--success-color)' : 'var(--danger-color)');
         refreshCookiesList();
     }
 
     function pollLogin(filename) {
+        if (!loginRunning || loginFilename !== filename) return;
         fetch('/api/cookies/login_status/' + encodeURIComponent(filename))
             .then(function (r) { return r.json(); })
             .then(function (d) {
+                if (!loginRunning || loginFilename !== filename) return;
                 if (d.state === 'running') {
                     setLoginMsg(d.message);
-                    setTimeout(function () { pollLogin(filename); }, 2000);
+                    if (d.qr_image) setLoginQr(d.qr_image);
+                    loginPollTimer = setTimeout(function () { pollLogin(filename); }, 2000);
                     return;
                 }
                 finishLogin(d.message, d.state === 'ok');
             })
-            .catch(function () { setTimeout(function () { pollLogin(filename); }, 3000); });
+            .catch(function () {
+                if (!loginRunning || loginFilename !== filename) return;
+                loginPollTimer = setTimeout(function () { pollLogin(filename); }, 3000);
+            });
     }
 
     document.getElementById('login-platform').addEventListener('change', updateLoginFileHint);

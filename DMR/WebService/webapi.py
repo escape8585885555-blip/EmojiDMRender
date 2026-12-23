@@ -697,6 +697,12 @@ class WebApi:
         def cookies_login_status_api(filename):
             return CookieManager.login_status(os.path.basename(filename))
 
+        @app.route('/api/cookies/login_cancel/<filename>', methods=['POST'])
+        @self.login_required
+        def cookies_login_cancel_api(filename):
+            CookieManager.cancel_login(os.path.basename(filename))
+            return {'ok': True}
+
         def _bili_accounts():
             return [
                 item['filename'][:-len('.json')]

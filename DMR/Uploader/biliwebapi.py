@@ -80,7 +80,7 @@ class BiliWebApi:
         })
         self._auto_os = None
         self._line_lock = threading.Lock()   # 并行上传多个分P时，线路只探测一次
-        login_info = self.login_by_biliuprs()
+        login_info = self.load_login_info()
         self.cookies = {}
         for item in login_info['cookie_info']['cookies']:
             self.cookies[item['name']] = item['value']
@@ -93,8 +93,8 @@ class BiliWebApi:
         self.stoped = False
 
 
-    def login_by_biliuprs(self):
-        cookie_path = bili_login(cookies=self.cookies, account=self.account, interactive=False)
+    def load_login_info(self):
+        cookie_path = bili_login(cookies=self.cookies, account=self.account)
         with open(cookie_path, 'r', encoding='utf-8') as f:
             cookies = json.load(f)
         return cookies

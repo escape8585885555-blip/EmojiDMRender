@@ -66,7 +66,7 @@
 
 - **系统**：Windows x64
 - **Python**：**3.12**（`requirements.txt` 中的核心依赖要求 Python `>= 3.12`，请直接使用 3.12）
-- **FFmpeg / biliup**：程序优先查找项目 `tools/` 目录与系统 `PATH`；Windows 下如未检测到 `ffmpeg`/`ffprobe` 或 `biliup.exe`，首次运行到对应功能时会提示「**回车自动安装**」并自动下载解压到 `tools/`（也可手动放置到 `tools/` 或加入 `PATH`）
+- **FFmpeg**：程序优先查找项目 `tools/` 目录与系统 `PATH`；Windows 下如未检测到 `ffmpeg`/`ffprobe`，首次运行到对应功能时会提示「**回车自动安装**」并自动下载解压到 `tools/`（也可手动放置到 `tools/` 或加入 `PATH`）。B站扫码登录与凭证续期已内置纯 Python 实现，**无需再安装 `biliup.exe`**，在 WebUI 弹窗内直接扫码即可
 - **显卡（推荐）**：NVIDIA 显卡与较新驱动（用于 `gpu_render`；无 N 卡可在配置中改用 `engine: cpu_render` 与 `use_gpu_encode: false`）
 
 ```powershell
