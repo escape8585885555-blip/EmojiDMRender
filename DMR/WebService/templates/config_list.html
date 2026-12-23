@@ -77,11 +77,11 @@
                 <input id="login-account" placeholder="输入账号备注名">
             </label>
             <div class="dmr-hint">名字只用来区分账号，会成为文件名：.login_info/<span id="login-file-hint">b站_名字</span>.json</div>
-            <div class="dmr-hint">B站：点击开始登录后直接在本弹窗内扫码登录；AcFun/抖音/斗鱼：会打开浏览器窗口，登录完成后关掉窗口即可保存。</div>
+            <div id="login-mode-hint" class="dmr-hint">点击「开始登录」后将在下方生成二维码，用 B站手机 App 扫码即可。</div>
+            <div id="login-msg" style="min-height:1.1em;font-size:0.8rem;white-space:pre-wrap;color:var(--text-muted);"></div>
             <div id="login-qr-wrap" style="display:none;justify-content:center;padding:8px 0;">
                 <img id="login-qr-img" alt="B站登录二维码" style="width:192px;height:192px;background:#fff;border-radius:8px;padding:6px;box-sizing:border-box;">
             </div>
-            <div id="login-msg" style="min-height:1.1em;font-size:0.8rem;white-space:pre-wrap;color:var(--text-muted);"></div>
         </div>
         <div class="dmr-modal-foot between">
             <button id="login-start-btn" class="btn-primary" onclick="submitLoginDialog()">开始登录</button>
@@ -1840,6 +1840,12 @@
         var platform = document.getElementById('login-platform').value;
         var account = document.getElementById('login-account').value.trim() || '名字';
         document.getElementById('login-file-hint').textContent = COOKIE_PREFIX[platform] + account;
+        var modeHint = document.getElementById('login-mode-hint');
+        if (modeHint) {
+            modeHint.textContent = platform === 'bilibili'
+                ? '点击「开始登录」后将在下方生成二维码，用 B站手机 App 扫码即可。'
+                : '点击「开始登录」后会打开浏览器窗口，登录完成后关闭窗口即可保存。';
+        }
     }
 
     // 传了 platform/account 就是某一行的“重新登录”：平台和名字锁定不可改
