@@ -5,7 +5,7 @@ import subprocess
 from os.path import join, abspath, dirname, exists
 from .dataclass import VideoInfo
 from .utils import get_tempfile, uuid
-from .toolsmgr import ToolsList
+from .toolsmgr import require_tool
 
 
 def concat_video_ffmpeg(video_list:list, output:str):
@@ -25,7 +25,7 @@ def concat_video_ffmpeg(video_list:list, output:str):
     if not exists(outdir):
         os.makedirs(outdir)
 
-    cmds = [ToolsList.get('ffmpeg'), '-y', '-f', 'concat', '-safe', '0', '-i', video_list_file, '-c', 'copy', output]
+    cmds = [require_tool('ffmpeg'), '-y', '-f', 'concat', '-safe', '0', '-i', video_list_file, '-c', 'copy', output]
     ffmpeg_logfile = get_tempfile(suffix='log')
     start_time = datetime.now()
     with open(ffmpeg_logfile, 'w+', encoding='utf8') as f:

@@ -7,7 +7,7 @@ import hashlib
 from copy import deepcopy
 from typing import List
 from DMR.Render import DEFAULT_ENGINE, parse_render_engines
-from DMR.utils import filename_to_taskname, merge_dict, ToolsList
+from DMR.utils import filename_to_taskname, merge_dict, detect_ffmpeg_tools
 
 # __all__ = ['Config', 'new_config']
 
@@ -45,11 +45,8 @@ class Config():
         self.file_hashes[self.global_config_path] = self._get_file_hash(self.global_config_path)
         self.file_contents[self.global_config_path] = self._read_text(self.global_config_path)
 
-        for toolname, path in self.global_config.get('executable_tools_path',{}).items():
-            if not path:
-                ToolsList.get(toolname, auto_install=True)
-            else:
-                ToolsList.set(toolname, path)
+        tools_cfg = self.global_config.get('executable_tools_path') or {}
+        detect_ffmpeg_tools(tools_cfg)
 
         dmr_engine_args = self.global_config.get('dmr_engine_args', {})
         self.config_dir = dmr_engine_args.get('config_path', './configs')

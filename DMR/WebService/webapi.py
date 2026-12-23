@@ -123,6 +123,14 @@ from DMR.utils.console_buffer import (
 from DMR.utils.bili_season import list_seasons, list_zones, sync_section_episode_titles
 from DMR.utils.session_record import encode_dt, humanize_dt
 from DMR.Login import CookieManager
+from DMR.utils.env_check import (
+    get_env_status,
+    get_ffmpeg_install_status,
+    get_gpu_install_status,
+    start_ffmpeg_install,
+    start_gpu_install,
+)
+from DMR.utils.toolsmgr import is_ffmpeg_ready
 from DMR.LiveAPI.Stream.douyu import list_hot_douyu_rooms, probe_douyu_cdns
 from DMR.EmojiPack import bilibili as emoji_bilibili, douyin as emoji_douyin, douyu as emoji_douyu, common as emoji_common
 
@@ -702,6 +710,40 @@ class WebApi:
         def cookies_login_cancel_api(filename):
             CookieManager.cancel_login(os.path.basename(filename))
             return {'ok': True}
+
+        @app.route('/api/env/status')
+        @self.login_required
+        def env_status_api():
+            refresh = request.args.get('refresh') in ('1', 'true', 'yes')
+            config_paths, extra_disk_paths = self._collect_env_context()
+            return get_env_status(
+                refresh=refresh,
+                config_paths=config_paths,
+                extra_disk_paths=extra_disk_paths,
+            )
+
+        @app.route('/api/env/install_ffmpeg', methods=['POST'])
+        @self.login_required
+        def env_install_ffmpeg_api():
+            config_paths, _ = self._collect_env_context()
+            ok, message = start_ffmpeg_install(config_paths=config_paths)
+            return {'ok': ok, 'message': message, 'status': get_ffmpeg_install_status()}
+
+        @app.route('/api/env/install_ffmpeg_status')
+        @self.login_required
+        def env_install_ffmpeg_status_api():
+            return get_ffmpeg_install_status()
+
+        @app.route('/api/env/install_gpu', methods=['POST'])
+        @self.login_required
+        def env_install_gpu_api():
+            ok, message = start_gpu_install()
+            return {'ok': ok, 'message': message, 'status': get_gpu_install_status()}
+
+        @app.route('/api/env/install_gpu_status')
+        @self.login_required
+        def env_install_gpu_status_api():
+            return get_gpu_install_status()
 
         def _bili_accounts():
             return [
@@ -1679,12 +1721,34 @@ class WebApi:
     def _get_cookies_list(self):
         return CookieManager().list_cookies()
 
+    def _collect_env_context(self):
+        """从当前配置收集显式工具路径与已启用任务的输出目录（用于跨盘空间统计）。"""
+        config_paths = {}
+        extra_disk_paths = []
+        dmr = getattr(self.engine, 'dmr', None)
+        cfg = getattr(dmr, 'config', None) if dmr is not None else None
+        if cfg is not None:
+            gcfg = getattr(cfg, 'global_config', None) or {}
+            config_paths = dict(gcfg.get('executable_tools_path') or {})
+            for task_cfg in (getattr(cfg, 'task_configs', None) or {}).values():
+                if not isinstance(task_cfg, dict):
+                    continue
+                dl_args = task_cfg.get('download_args') or {}
+                out_dir = dl_args.get('output_dir')
+                if out_dir:
+                    extra_disk_paths.append(str(out_dir))
+        return config_paths, extra_disk_paths
+
     def get_notifications(self):
         """导航红点汇总：搭便车塞进各页面已有的轮询响应，不新增请求。
         config/failed 为“待办型”(数量>0亮)；logs_err 为“新消息型”(前端用 localStorage 比对已读)。"""
-        n = {'config': 0, 'failed': 0, 'logs_err': 0, 'restart_pending': False}
+        n = {'config': 0, 'failed': 0, 'logs_err': 0, 'restart_pending': False, 'env_missing': False}
         # 是否已设置「空闲后重启」：供前端把重启按钮恢复成绿色「已设置」态（刷新后也保持）
         n['restart_pending'] = bool(getattr(self.engine, '_restart_pending', False))
+        try:
+            n['env_missing'] = not is_ffmpeg_ready()
+        except Exception:
+            n['env_missing'] = False
         dmr = getattr(self.engine, 'dmr', None)
         if dmr is not None:
             try:

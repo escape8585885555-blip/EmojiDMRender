@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import Union
 
-from .toolsmgr import ToolsList
+from .toolsmgr import require_tool
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +84,7 @@ class FFprobe():
 
     @classmethod
     def ffprobe(cls) -> str:
-        return ToolsList.get('ffprobe')
+        return require_tool('ffprobe')
 
     @classmethod
     def run_ffprobe(cls,fpath):

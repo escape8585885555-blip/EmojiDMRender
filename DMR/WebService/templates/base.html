@@ -101,8 +101,219 @@
             box-shadow: 0 0 0 2px var(--card-bg, #1a1918), 0 0 0 3.5px var(--text-color, #e6e1da);
           }
 
+          /* ===== 顶栏下方的缺 FFmpeg 警告横幅 ===== */
+          .env-banner {
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            max-width: 1600px;
+            margin: 10px auto 0;
+            padding: 8px 14px;
+            box-sizing: border-box;
+            width: calc(100% - 40px);
+            background: var(--danger-soft);
+            border: 1px solid var(--danger-border);
+            border-radius: 8px;
+            font-size: 0.85rem;
+            color: var(--text-color);
+          }
+          .env-banner-text {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            min-width: 0;
+          }
+          .env-banner-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--danger-color);
+            flex-shrink: 0;
+          }
+          .env-banner .btn-primary {
+            padding: 4px 12px;
+            font-size: 0.8rem;
+            flex-shrink: 0;
+          }
+
+          /* ===== 「运行环境」弹窗样式 ===== */
+          .env-modal-body {
+            padding: 14px 18px;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+          }
+          .env-section {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+          }
+          .env-section + .env-section {
+            padding-top: 12px;
+            border-top: 1px solid var(--border-color);
+          }
+          .env-sec-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            min-height: 26px;
+          }
+          .env-sec-title {
+            font-size: 0.84rem;
+            font-weight: 700;
+            color: var(--text-color);
+            letter-spacing: 0.02em;
+          }
+          .env-action-btn {
+            padding: 3px 10px;
+            font-size: 0.78rem;
+            line-height: 1.4;
+            border-radius: 6px;
+            text-decoration: none !important;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            white-space: nowrap;
+            cursor: pointer;
+          }
+          .env-rows {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+          }
+          .env-row {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+          }
+          .env-row-main {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 0.85rem;
+            min-height: 22px;
+          }
+          .env-label {
+            width: 64px;
+            flex-shrink: 0;
+            color: var(--text-muted);
+            font-size: 0.82rem;
+          }
+          .env-value {
+            color: var(--text-color);
+            font-size: 0.84rem;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+          }
+          .env-sub {
+            margin-left: 72px;
+            font-size: 0.74rem;
+            color: var(--text-muted);
+            font-family: Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            line-height: 1.35;
+          }
+          .env-sub-wrap {
+            white-space: normal;
+            word-break: break-word;
+            font-family: inherit;
+          }
+          .env-badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 1px 7px;
+            border-radius: 999px;
+            font-size: 0.72rem;
+            font-weight: 600;
+            line-height: 1.45;
+            white-space: nowrap;
+            flex-shrink: 0;
+          }
+          .env-badge-ok {
+            color: var(--success-color);
+            background: rgba(94, 194, 105, 0.14);
+            border: 1px solid rgba(94, 194, 105, 0.35);
+          }
+          .env-badge-warn {
+            color: var(--warn-color);
+            background: rgba(229, 169, 76, 0.14);
+            border: 1px solid rgba(229, 169, 76, 0.38);
+          }
+          .env-badge-err {
+            color: var(--danger-color);
+            background: var(--danger-soft);
+            border: 1px solid var(--danger-border);
+          }
+          .env-badge-muted {
+            color: var(--text-muted);
+            background: var(--subtle-bg);
+            border: 1px solid var(--border-color);
+          }
+          .env-badge-accent {
+            color: var(--accent-text);
+            background: var(--accent-soft);
+            border: 1px solid var(--accent-border);
+          }
+          .env-progress {
+            margin-top: 2px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+          }
+          .env-progress-track {
+            width: 100%;
+            height: 6px;
+            border-radius: 999px;
+            background: var(--subtle-bg);
+            overflow: hidden;
+          }
+          .env-progress-bar {
+            height: 100%;
+            width: 0%;
+            background: var(--accent-color);
+            border-radius: 999px;
+            transition: width 0.25s ease;
+          }
+          .env-progress-text {
+            font-size: 0.76rem;
+            color: var(--text-muted);
+          }
+          .env-log-box {
+            margin-top: 2px;
+            padding: 7px 10px;
+            border-radius: 6px;
+            background: var(--surface-bg);
+            border: 1px solid var(--border-color);
+            font-family: Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 0.7rem;
+            line-height: 1.45;
+            color: var(--text-muted);
+            max-height: 108px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            overflow-wrap: break-word;
+          }
+          .env-disk-list {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            min-width: 0;
+          }
+          .env-disk-low {
+            color: var(--warn-color);
+            font-weight: 600;
+          }
+
           /* ===== 手机竖屏：标题缩成 DMR，导航按钮按文字宽度排，一行放得下 ===== */
           @media (max-width: 640px) {
+            .env-banner { width: calc(100% - 20px); flex-wrap: wrap; }
+            .env-sub { margin-left: 0; }
             nav { padding: 0 10px; gap: 8px; }
             .logo { font-size: 1.25rem; }
             .logo-full { display: none; }
@@ -146,6 +357,7 @@
                                 <circle cx="12" cy="12" r="1.8"/>
                                 <circle cx="12" cy="19" r="1.8"/>
                             </svg>
+                            <span class="nav-dot" id="dot-env"{% if nav_notifications and nav_notifications.env_missing %} style="display:inline-block;"{% endif %}></span>
                         </button>
                         <div class="power-dropdown" id="power-dropdown">
                             <div class="theme-picker" role="group" aria-label="切换主题配色">
@@ -154,6 +366,9 @@
                                 <button type="button" class="theme-dot" data-theme-opt="sky" style="background:#6cb4ff;" title="雾蓝主题" onclick="setTheme('sky')"></button>
                             </div>
                             <div class="power-sep"></div>
+                            <button class="power-item" id="item-env" onclick="closePowerMenu(); openEnvModal();" title="查看与安装运行环境">
+                                <span>环境</span>
+                            </button>
                             <button class="power-item" id="item-restart" onclick="triggerRestart()" title="等待所有任务空闲后重启">
                                 <span>重启</span>
                             </button>
@@ -169,6 +384,13 @@
             </nav>
             <span id="restart-status" role="status" aria-live="polite">{% if nav_notifications and nav_notifications.restart_pending %}已设置重启{% endif %}</span>
         </header>
+        <div id="env-missing-banner" class="env-banner" role="alert"{% if nav_notifications and nav_notifications.env_missing %} style="display:flex;"{% endif %}>
+            <div class="env-banner-text">
+                <span class="env-banner-dot"></span>
+                <span>未检测到 FFmpeg / FFprobe，录制、渲染与合片暂不可用</span>
+            </div>
+            <button type="button" class="btn-primary" onclick="openEnvModal()">前往安装</button>
+        </div>
         <script>
         // 页面上的秒表按此间隔重算，只在显示变化时写 DOM；间隔远小于 1 秒，跳秒才不会忽快忽慢
         const CLOCK_TICK_MS = 250;
@@ -298,6 +520,10 @@
             else clearRestartPending();
             _toggleDot('dot-config', (n.config || 0) > 0);
             _toggleDot('dot-failed', (n.failed || 0) > 0);
+            var envMissing = !!n.env_missing;
+            _toggleDot('dot-env', envMissing);
+            var envBanner = document.getElementById('env-missing-banner');
+            if (envBanner) envBanner.style.display = envMissing ? 'flex' : 'none';
             var err = n.logs_err || 0;
             if (window.location.pathname === '/logs' && document.visibilityState === 'visible') {
                 localStorage.setItem('seen_logs_err', String(err));   // 正在看日志页 = 已读
@@ -393,6 +619,48 @@
             {% block content %}{% endblock %}
         </div>
 
+        <div id="env-overlay" class="dmr-overlay" style="z-index:1150;" onclick="if(event.target===this)closeEnvModal()">
+            <div class="dmr-modal" role="dialog" aria-modal="true" style="width:480px;max-width:94vw;">
+                <div class="dmr-modal-head">
+                    <span>运行环境</span>
+                </div>
+                <div class="env-modal-body" id="env-modal-body">
+                    <div class="env-section">
+                        <div class="env-sec-head">
+                            <span class="env-sec-title">FFmpeg 工具</span>
+                            <button type="button" id="env-ffmpeg-install-btn" class="btn-primary env-action-btn" style="display:none;" onclick="startEnvFfmpegInstall()">一键下载</button>
+                        </div>
+                        <div class="env-rows" id="env-ffmpeg-rows"></div>
+                        <div id="env-ffmpeg-progress" class="env-progress" style="display:none;">
+                            <div class="env-progress-track"><div id="env-ffmpeg-bar" class="env-progress-bar"></div></div>
+                            <div id="env-ffmpeg-progress-text" class="env-progress-text"></div>
+                        </div>
+                        <div id="env-ffmpeg-hint" class="dmr-hint" style="display:none;"></div>
+                    </div>
+
+                    <div class="env-section">
+                        <div class="env-sec-head">
+                            <span class="env-sec-title">显卡与 GPU 渲染</span>
+                            <span id="env-gpu-action"></span>
+                        </div>
+                        <div class="env-rows" id="env-gpu-rows"></div>
+                        <div id="env-gpu-log" class="env-log-box" style="display:none;"></div>
+                        <div id="env-gpu-hint" class="dmr-hint" style="display:none;"></div>
+                    </div>
+
+                    <div class="env-section">
+                        <div class="env-sec-head">
+                            <span class="env-sec-title">系统信息</span>
+                        </div>
+                        <div class="env-rows" id="env-sys-rows"></div>
+                    </div>
+                </div>
+                <div class="dmr-modal-foot between">
+                    <button type="button" id="env-refresh-btn" class="btn-subtle" onclick="loadEnvStatus(true)">重新检测</button>
+                    <button type="button" class="btn-subtle" onclick="closeEnvModal()">关闭</button>
+                </div>
+            </div>
+        </div>
         <div id="dmr-result-overlay" class="dmr-overlay" style="z-index:1200;" onclick="if(event.target===this)closeResultModal()">
             <div class="dmr-modal" role="dialog" aria-modal="true" style="width:520px;">
                 <div class="dmr-modal-head">
@@ -566,6 +834,349 @@
         }
         window.openResultModal = openResultModal;
         window.closeResultModal = closeResultModal;
+
+        // ===== 「运行环境」弹窗 =====
+        var _envFfmpegPoll = null;
+        var _envGpuPoll = null;
+        var _envLastData = null;
+
+        function _envEsc(text) {
+            return String(text == null ? '' : text)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function _envBadge(text, kind) {
+            return '<span class="env-badge env-badge-' + (kind || 'muted') + '">' + _envEsc(text) + '</span>';
+        }
+
+        function _envSourceLabel(src) {
+            if (src === 'tools') return 'tools/';
+            if (src === 'config') return '配置指定';
+            if (src === 'path') return '系统 PATH';
+            return '';
+        }
+
+        function _clearEnvTimers() {
+            if (_envFfmpegPoll) { clearTimeout(_envFfmpegPoll); _envFfmpegPoll = null; }
+            if (_envGpuPoll) { clearTimeout(_envGpuPoll); _envGpuPoll = null; }
+        }
+
+        function _renderEnvModalData(data) {
+            _envLastData = data || {};
+            var ff = _envLastData.ffmpeg || {};
+            var ffInst = _envLastData.ffmpeg_install || {};
+            var ffRunning = ffInst.state === 'running';
+
+            // --- 1. FFmpeg 工具 ---
+            var ffBtn = document.getElementById('env-ffmpeg-install-btn');
+            if (!ff.ready || ffRunning) {
+                ffBtn.style.display = 'inline-flex';
+                ffBtn.disabled = ffRunning;
+                ffBtn.textContent = ffRunning ? '下载中…' : '一键下载';
+            } else {
+                ffBtn.style.display = 'none';
+            }
+
+            var ffRowsHtml = ['ffmpeg', 'ffprobe'].map(function (key) {
+                var item = ff[key] || {};
+                var label = key === 'ffmpeg' ? 'FFmpeg' : 'FFprobe';
+                var badge = item.ready
+                    ? _envBadge('已就绪', 'ok')
+                    : (ffRunning ? _envBadge('安装中', 'accent') : _envBadge('缺失', 'err'));
+                var verText = '';
+                if (item.ready) {
+                    var srcText = _envSourceLabel(item.source);
+                    verText = (item.version ? ('v' + item.version) : '可用') + (srcText ? (' · ' + srcText) : '');
+                }
+                var sub = item.ready && item.path
+                    ? '<div class="env-sub" title="' + _envEsc(item.path) + '">' + _envEsc(item.path) + '</div>'
+                    : '';
+                return '<div class="env-row"><div class="env-row-main">'
+                    + '<span class="env-label">' + label + '</span>'
+                    + badge
+                    + (verText ? '<span class="env-value">' + _envEsc(verText) + '</span>' : '')
+                    + '</div>' + sub + '</div>';
+            }).join('');
+            document.getElementById('env-ffmpeg-rows').innerHTML = ffRowsHtml;
+
+            var ffProg = document.getElementById('env-ffmpeg-progress');
+            var ffBar = document.getElementById('env-ffmpeg-bar');
+            var ffProgText = document.getElementById('env-ffmpeg-progress-text');
+            if (ffRunning) {
+                ffProg.style.display = 'flex';
+                ffBar.style.width = Math.max(0, Math.min(100, ffInst.percent || 0)) + '%';
+                ffProgText.textContent = ffInst.message || '正在下载…';
+            } else {
+                ffProg.style.display = 'none';
+            }
+
+            var ffHint = document.getElementById('env-ffmpeg-hint');
+            if (!ff.ready && ffInst.state === 'error' && ffInst.message) {
+                ffHint.style.display = 'block';
+                ffHint.style.color = 'var(--danger-color)';
+                ffHint.textContent = ffInst.message;
+            } else if (!ff.ready && !ffRunning) {
+                ffHint.style.display = 'block';
+                ffHint.style.color = 'var(--text-muted)';
+                ffHint.textContent = '也可手动下载解压到 tools/ 目录后点击「重新检测」。';
+            } else {
+                ffHint.style.display = 'none';
+                ffHint.textContent = '';
+            }
+
+            // 同步顶部缺失警告条与右上角红点
+            var envMissing = !ff.ready;
+            _toggleDot('dot-env', envMissing);
+            var envBanner = document.getElementById('env-missing-banner');
+            if (envBanner) envBanner.style.display = envMissing ? 'flex' : 'none';
+
+            // --- 2. 显卡与 GPU 渲染 ---
+            var gpu = _envLastData.gpu || {};
+            var gpuInst = _envLastData.gpu_install || {};
+            var gpuRunning = gpuInst.state === 'running';
+            var gpuAction = document.getElementById('env-gpu-action');
+            var gpuRows = [];
+            var gpuHintText = '';
+            var gpuHintColor = 'var(--text-muted)';
+
+            if (gpu.status === 'ready') {
+                gpuAction.innerHTML = '';
+                gpuRows.push(
+                    '<div class="env-row"><div class="env-row-main"><span class="env-label">显卡</span>'
+                    + _envBadge('可用', 'ok')
+                    + '<span class="env-value" title="' + _envEsc(gpu.gpu_name) + '">'
+                    + _envEsc(gpu.gpu_name) + (gpu.driver_version ? ' · 驱动 ' + _envEsc(gpu.driver_version) : '')
+                    + '</span></div></div>'
+                );
+                gpuRows.push(
+                    '<div class="env-row"><div class="env-row-main"><span class="env-label">GPU 依赖</span>'
+                    + _envBadge('已就绪', 'ok')
+                    + '<span class="env-value">4 项依赖完整</span></div></div>'
+                );
+            } else if (gpu.status === 'missing_deps') {
+                gpuAction.innerHTML = '<button type="button" class="btn-primary env-action-btn" '
+                    + (gpuRunning || gpu.can_install === false ? 'disabled ' : '')
+                    + 'onclick="startEnvGpuInstall()">'
+                    + (gpuRunning ? '安装中…' : '一键安装') + '</button>';
+                gpuRows.push(
+                    '<div class="env-row"><div class="env-row-main"><span class="env-label">显卡</span>'
+                    + _envBadge('可用', 'ok')
+                    + '<span class="env-value" title="' + _envEsc(gpu.gpu_name) + '">'
+                    + _envEsc(gpu.gpu_name) + (gpu.driver_version ? ' · 驱动 ' + _envEsc(gpu.driver_version) : '')
+                    + '</span></div></div>'
+                );
+                var miss = gpu.missing_packages || [];
+                gpuRows.push(
+                    '<div class="env-row"><div class="env-row-main"><span class="env-label">GPU 依赖</span>'
+                    + (gpuRunning ? _envBadge('安装中', 'accent') : _envBadge('缺少 ' + miss.length + ' 项', 'warn'))
+                    + '</div>'
+                    + (miss.length ? '<div class="env-sub env-sub-wrap">' + _envEsc(miss.join(', ')) + '</div>' : '')
+                    + '</div>'
+                );
+                if (!gpuRunning && gpu.can_install === false) {
+                    gpuHintText = '当前运行环境不支持在线安装，请手动执行 pip install -r requirements-gpu.txt。';
+                }
+            } else if (gpu.status === 'driver_outdated' || gpu.status === 'driver_missing') {
+                var driverUrl = gpu.driver_url || 'https://www.nvidia.cn/geforce/drivers/';
+                gpuAction.innerHTML = '<a class="btn-subtle env-action-btn" href="' + _envEsc(driverUrl)
+                    + '" target="_blank" rel="noopener noreferrer">下载驱动 ↗</a>';
+                if (gpu.status === 'driver_outdated') {
+                    gpuRows.push(
+                        '<div class="env-row"><div class="env-row-main"><span class="env-label">显卡</span>'
+                        + _envBadge('驱动过旧', 'warn')
+                        + '<span class="env-value">' + _envEsc(gpu.gpu_name) + ' · 驱动 ' + _envEsc(gpu.driver_version) + '</span></div></div>'
+                    );
+                    gpuHintText = '当前驱动不支持 CUDA 12（需 ≥ 528），请先升级官方驱动。';
+                } else {
+                    gpuRows.push(
+                        '<div class="env-row"><div class="env-row-main"><span class="env-label">显卡</span>'
+                        + _envBadge('未装驱动', 'warn')
+                        + '<span class="env-value">检测到 NVIDIA 硬件</span></div></div>'
+                    );
+                    gpuHintText = '未检测到 NVIDIA 官方驱动，请先安装驱动后再启用 GPU 渲染。';
+                }
+            } else {
+                gpuAction.innerHTML = '';
+                gpuRows.push(
+                    '<div class="env-row"><div class="env-row-main"><span class="env-label">显卡</span>'
+                    + _envBadge('无 N 卡', 'muted')
+                    + '<span class="env-value">未检测到 NVIDIA 显卡</span></div></div>'
+                );
+                gpuHintText = '请在配置中使用 cpu_render 或 ass_render。';
+            }
+            document.getElementById('env-gpu-rows').innerHTML = gpuRows.join('');
+
+            var gpuLog = document.getElementById('env-gpu-log');
+            var logTail = gpuInst.log_tail || [];
+            if ((gpuRunning || gpuInst.state === 'error') && logTail.length) {
+                gpuLog.style.display = 'block';
+                gpuLog.textContent = logTail.join('\n');
+                gpuLog.scrollTop = gpuLog.scrollHeight;
+            } else {
+                gpuLog.style.display = 'none';
+                gpuLog.textContent = '';
+            }
+
+            if (gpuInst.state === 'error' && gpuInst.message) {
+                gpuHintText = gpuInst.message;
+                gpuHintColor = 'var(--danger-color)';
+            } else if (gpuInst.state === 'ok' && gpu.status === 'ready') {
+                gpuHintText = gpuInst.message || 'GPU 渲染依赖安装完成';
+                gpuHintColor = 'var(--success-color)';
+            }
+            var gpuHintEl = document.getElementById('env-gpu-hint');
+            if (gpuHintText) {
+                gpuHintEl.style.display = 'block';
+                gpuHintEl.style.color = gpuHintColor;
+                gpuHintEl.textContent = gpuHintText;
+            } else {
+                gpuHintEl.style.display = 'none';
+                gpuHintEl.textContent = '';
+            }
+
+            // --- 3. 系统信息（纯只读） ---
+            var py = _envLastData.python || {};
+            var br = _envLastData.browser || {};
+            var disks = _envLastData.disks || [];
+            var pyLabel = (py.version || '-') + (py.is_venv ? ' (venv)' : '');
+            var diskHtml = disks.length
+                ? '<div class="env-disk-list">' + disks.map(function (d) {
+                    var cls = d.low ? ' env-disk-low' : '';
+                    return '<span class="env-value' + cls + '">'
+                        + _envEsc(d.drive) + ' 可用 ' + Number(d.free_gb || 0).toFixed(1) + ' GB'
+                        + (d.total_gb ? (' / ' + Number(d.total_gb).toFixed(1) + ' GB') : '')
+                        + (d.low ? '（空间偏低）' : '')
+                        + '</span>';
+                }).join('') + '</div>'
+                : '<span class="env-value">-</span>';
+
+            document.getElementById('env-sys-rows').innerHTML = [
+                '<div class="env-row"><div class="env-row-main"><span class="env-label">Python</span>'
+                + '<span class="env-value">' + _envEsc(pyLabel) + '</span></div>'
+                + (py.executable ? '<div class="env-sub" title="' + _envEsc(py.executable) + '">' + _envEsc(py.executable) + '</div>' : '')
+                + '</div>',
+                '<div class="env-row"><div class="env-row-main"><span class="env-label">浏览器</span>'
+                + _envBadge(br.ready ? '已就绪' : '不可用', br.ready ? 'ok' : 'warn')
+                + '<span class="env-value">' + _envEsc(br.ready ? (br.browser_name || '已就绪') : (br.message || '未检测到可用浏览器')) + '</span></div></div>',
+                '<div class="env-row"><div class="env-row-main" style="align-items:flex-start;"><span class="env-label">磁盘空间</span>'
+                + diskHtml + '</div></div>',
+            ].join('');
+        }
+        window._renderEnvModalData = _renderEnvModalData;
+
+        function loadEnvStatus(refresh) {
+            var btn = document.getElementById('env-refresh-btn');
+            if (btn) { btn.disabled = true; btn.textContent = '检测中…'; }
+            return fetch('/api/env/status' + (refresh ? '?refresh=1' : ''))
+                .then(function (r) { return r.json(); })
+                .then(function (data) {
+                    _renderEnvModalData(data);
+                    if (data.ffmpeg_install && data.ffmpeg_install.state === 'running') _pollEnvFfmpeg();
+                    if (data.gpu_install && data.gpu_install.state === 'running') _pollEnvGpu();
+                })
+                .catch(function (e) {
+                    var hint = document.getElementById('env-ffmpeg-hint');
+                    if (hint) {
+                        hint.style.display = 'block';
+                        hint.style.color = 'var(--danger-color)';
+                        hint.textContent = '获取环境信息失败: ' + e;
+                    }
+                })
+                .finally(function () {
+                    if (btn) { btn.disabled = false; btn.textContent = '重新检测'; }
+                });
+        }
+
+        function _pollEnvFfmpeg() {
+            if (_envFfmpegPoll) { clearTimeout(_envFfmpegPoll); _envFfmpegPoll = null; }
+            fetch('/api/env/install_ffmpeg_status')
+                .then(function (r) { return r.json(); })
+                .then(function (st) {
+                    if (_envLastData) {
+                        _envLastData.ffmpeg_install = st;
+                        _renderEnvModalData(_envLastData);
+                    }
+                    if (st.state === 'running') {
+                        _envFfmpegPoll = setTimeout(_pollEnvFfmpeg, 600);
+                    } else {
+                        loadEnvStatus(true);
+                    }
+                })
+                .catch(function () {
+                    _envFfmpegPoll = setTimeout(_pollEnvFfmpeg, 1500);
+                });
+        }
+
+        function _pollEnvGpu() {
+            if (_envGpuPoll) { clearTimeout(_envGpuPoll); _envGpuPoll = null; }
+            fetch('/api/env/install_gpu_status')
+                .then(function (r) { return r.json(); })
+                .then(function (st) {
+                    if (_envLastData) {
+                        _envLastData.gpu_install = st;
+                        _renderEnvModalData(_envLastData);
+                    }
+                    if (st.state === 'running') {
+                        _envGpuPoll = setTimeout(_pollEnvGpu, 800);
+                    } else {
+                        loadEnvStatus(true);
+                    }
+                })
+                .catch(function () {
+                    _envGpuPoll = setTimeout(_pollEnvGpu, 1500);
+                });
+        }
+
+        function startEnvFfmpegInstall() {
+            fetch('/api/env/install_ffmpeg', { method: 'POST' })
+                .then(function (r) { return r.json(); })
+                .then(function (res) {
+                    if (!res.ok && !(res.status && res.status.state === 'running')) {
+                        dmrAlert(res.message || '无法启动安装', { title: 'FFmpeg 安装', status: 'err' });
+                        return;
+                    }
+                    if (_envLastData && res.status) {
+                        _envLastData.ffmpeg_install = res.status;
+                        _renderEnvModalData(_envLastData);
+                    }
+                    _pollEnvFfmpeg();
+                })
+                .catch(function (e) { dmrAlert('请求失败: ' + e, { title: 'FFmpeg 安装', status: 'err' }); });
+        }
+
+        function startEnvGpuInstall() {
+            fetch('/api/env/install_gpu', { method: 'POST' })
+                .then(function (r) { return r.json(); })
+                .then(function (res) {
+                    if (!res.ok && !(res.status && res.status.state === 'running')) {
+                        dmrAlert(res.message || '无法启动安装', { title: 'GPU 依赖安装', status: 'err' });
+                        return;
+                    }
+                    if (_envLastData && res.status) {
+                        _envLastData.gpu_install = res.status;
+                        _renderEnvModalData(_envLastData);
+                    }
+                    _pollEnvGpu();
+                })
+                .catch(function (e) { dmrAlert('请求失败: ' + e, { title: 'GPU 依赖安装', status: 'err' }); });
+        }
+
+        function openEnvModal() {
+            var el = document.getElementById('env-overlay');
+            if (el) el.style.display = 'flex';
+            loadEnvStatus(false);
+        }
+        function closeEnvModal() {
+            _clearEnvTimers();
+            var el = document.getElementById('env-overlay');
+            if (el) el.style.display = 'none';
+        }
+        window.openEnvModal = openEnvModal;
+        window.closeEnvModal = closeEnvModal;
+
         document.addEventListener('keydown', function (e) {
             if (e.key === 'Escape') {
                 var d = document.getElementById('dmr-dialog-overlay');
@@ -574,7 +1185,12 @@
                     return;
                 }
                 var r = document.getElementById('dmr-result-overlay');
-                if (r && r.style.display === 'flex') closeResultModal();
+                if (r && r.style.display === 'flex') {
+                    closeResultModal();
+                    return;
+                }
+                var envEl = document.getElementById('env-overlay');
+                if (envEl && envEl.style.display === 'flex') closeEnvModal();
             }
         });
         </script>
