@@ -311,20 +311,35 @@ class BiliWebApi:
             os.replace(cover_file, destination)
         return destination
 
-    def _upload_pending_cover(self, video, config):
+    def _upload_pending_cover(self, video, config, max_retries: int = 3, retry_delays=(2, 4)) -> bool:
         """Upload the locally prepared cover; cover failures do not block submission."""
         cover_file = self._cover_file
         if not cover_file:
-            return
-        try:
-            if isinstance(cover_file, str) and cover_file.startswith('http'):
-                resp = requests.get(cover_file, headers={'User-Agent': 'Mozilla/5.0'}, timeout=10.0)
-                resp.raise_for_status()
-                cover_file = BytesIO(resp.content)
-            video.cover = self.cover_up(cover_file)
-        except Exception as e:
-            logger.error(f'视频 {config.get("title", "")} 封面设置失败: {e}, 跳过设置.')
-            video.cover = ''
+            return False
+        title = video.title or config.get('title', '')
+        last_err = None
+        for attempt in range(1, max_retries + 1):
+            if self.stoped:
+                return False
+            try:
+                cover_source = cover_file
+                if isinstance(cover_file, str) and cover_file.startswith('http'):
+                    resp = requests.get(cover_file, headers={'User-Agent': 'Mozilla/5.0'}, timeout=10.0)
+                    resp.raise_for_status()
+                    cover_source = BytesIO(resp.content)
+                video.cover = self.cover_up(cover_source)
+                return True
+            except Exception as e:
+                last_err = e
+                if attempt < max_retries and not self.stoped:
+                    delay = retry_delays[min(attempt - 1, len(retry_delays) - 1)]
+                    logger.warning(
+                        f'视频 {title} 封面上传失败 (第 {attempt}/{max_retries} 次): {e}，{delay}s 后重试'
+                    )
+                    time.sleep(delay)
+        logger.error(f'视频 {title} 封面设置失败 (共尝试 {max_retries} 次): {last_err}, 跳过设置.')
+        video.cover = ''
+        return False
 
     def upload(
         self,
@@ -410,6 +425,9 @@ class BiliWebApi:
                 if not ok:
                     status, info = False, part
                     break
+                if is_new and fi == 1 and self._cover_file and not videos.cover:
+                    logger.info('视频上传完成，提交前补试上传封面...')
+                    self._upload_pending_cover(videos, kwargs)
                 status, info = self._submit_part(
                     part,
                     videos=videos,
@@ -438,15 +456,23 @@ class BiliWebApi:
             write_period_bvid(kwargs['output_dir'], (session or {}).get('stime'),
                               videos.bvid, period=kwargs['auto_append_period'], account=kwargs.get('account'))
 
-        # 动态生成的封面：上传成功就删本地文件；失败则把路径随返回值带回（留给 WebUI 人工处理）
+        # 动态生成的封面：视频和封面均上传成功时才删本地文件；
+        # 封面最终失败但视频投稿成功时，保留本地封面供人工补传；
+        # 视频上传失败时把路径随返回值带回（留给 WebUI 人工处理）。
         gen_cover = getattr(self, '_gen_cover', None)
+        cover_failed = bool(is_new and self._cover_file and not videos.cover)
         if status:
             if gen_cover:
-                try:
-                    os.remove(gen_cover)
-                except Exception:
-                    pass
-                self._gen_cover = None
+                if cover_failed:
+                    logger.warning(
+                        f'视频已投稿成功 ({info})，但封面上传失败，已保留本地封面文件供人工补传: {gen_cover}'
+                    )
+                else:
+                    try:
+                        os.remove(gen_cover)
+                    except Exception:
+                        pass
+                    self._gen_cover = None
             return status, info
         return status, info, {'cover': gen_cover}
 
