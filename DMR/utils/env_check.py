@@ -54,6 +54,14 @@ _GPU_INSTALL: Dict[str, Any] = {
     'log_tail': [],
 }
 
+_BROWSER_LOCK = threading.Lock()
+_BROWSER_INSTALL: Dict[str, Any] = {
+    'state': 'idle',       # idle / running / ok / error
+    'action': '',          # playwright / chromium
+    'message': '',
+    'log_tail': [],
+}
+
 
 def _parse_driver_major(version_str: str) -> Optional[float]:
     match = re.match(r'^(\d+(?:\.\d+)?)', str(version_str or '').strip())
@@ -223,6 +231,7 @@ def _find_chrome() -> bool:
 
 def detect_browser() -> Dict[str, Any]:
     """按 browser_login.py 启动优先级纯文件检测 Playwright 与浏览器内核。"""
+    is_frozen = bool(getattr(sys, 'frozen', False))
     pw_ok = importlib.util.find_spec('playwright') is not None
     if not pw_ok:
         return {
@@ -230,6 +239,8 @@ def detect_browser() -> Dict[str, Any]:
             'playwright_installed': False,
             'browser_name': '',
             'message': 'Playwright 未安装',
+            'install_action': 'playwright',
+            'can_install': not is_frozen,
         }
     if _find_playwright_chromium():
         return {
@@ -237,6 +248,8 @@ def detect_browser() -> Dict[str, Any]:
             'playwright_installed': True,
             'browser_name': 'Chromium (Playwright)',
             'message': 'Chromium (Playwright) 已就绪',
+            'install_action': '',
+            'can_install': False,
         }
     if _find_edge():
         return {
@@ -244,6 +257,8 @@ def detect_browser() -> Dict[str, Any]:
             'playwright_installed': True,
             'browser_name': 'Edge',
             'message': 'Edge 已就绪',
+            'install_action': '',
+            'can_install': False,
         }
     if _find_chrome():
         return {
@@ -251,12 +266,16 @@ def detect_browser() -> Dict[str, Any]:
             'playwright_installed': True,
             'browser_name': 'Chrome',
             'message': 'Chrome 已就绪',
+            'install_action': '',
+            'can_install': False,
         }
     return {
         'ready': False,
         'playwright_installed': True,
         'browser_name': '',
         'message': '未检测到 Chromium / Edge / Chrome',
+        'install_action': 'chromium',
+        'can_install': not is_frozen,
     }
 
 
@@ -319,6 +338,13 @@ def get_gpu_install_status() -> Dict[str, Any]:
         return snap
 
 
+def get_browser_install_status() -> Dict[str, Any]:
+    with _BROWSER_LOCK:
+        snap = dict(_BROWSER_INSTALL)
+        snap['log_tail'] = list(_BROWSER_INSTALL.get('log_tail') or [])
+        return snap
+
+
 def get_env_status(
     refresh: bool = False,
     config_paths: Optional[Dict[str, Optional[str]]] = None,
@@ -345,6 +371,7 @@ def get_env_status(
         'disks': detect_disks(extra_paths=extra_disk_paths),
         'ffmpeg_install': get_ffmpeg_install_status(),
         'gpu_install': get_gpu_install_status(),
+        'browser_install': get_browser_install_status(),
     }
 
 
@@ -469,3 +496,74 @@ def start_gpu_install() -> Tuple[bool, str]:
 
     threading.Thread(target=_run, daemon=True).start()
     return True, '已开始安装 GPU 渲染依赖'
+
+
+def start_browser_install() -> Tuple[bool, str]:
+    """后台线程按当前缺失状态安装 Playwright 或下载 Chromium 内核。"""
+    if getattr(sys, 'frozen', False):
+        return False, '当前运行环境不支持在线安装浏览器依赖'
+
+    br = detect_browser()
+    if br.get('ready'):
+        return False, '浏览器已就绪，无需重复安装'
+    action = str(br.get('install_action') or '')
+    if action == 'playwright':
+        cmd = [sys.executable, '-m', 'pip', 'install', 'playwright']
+        start_msg = '正在执行 pip install playwright…'
+        ok_msg = 'Playwright 安装完成'
+    elif action == 'chromium':
+        cmd = [sys.executable, '-m', 'playwright', 'install', 'chromium']
+        start_msg = '正在执行 playwright install chromium…'
+        ok_msg = 'Chromium 下载安装完成'
+    else:
+        return False, '当前无需安装浏览器依赖'
+
+    with _BROWSER_LOCK:
+        if _BROWSER_INSTALL.get('state') == 'running':
+            return False, '正在安装浏览器依赖，请稍候'
+        _BROWSER_INSTALL.update({
+            'state': 'running',
+            'action': action,
+            'message': start_msg,
+            'log_tail': [],
+        })
+
+    def _run() -> None:
+        tail: deque[str] = deque(maxlen=8)
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding='utf-8',
+                errors='replace',
+                creationflags=_NO_WINDOW,
+            )
+            assert proc.stdout is not None
+            for raw_line in proc.stdout:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                tail.append(line)
+                with _BROWSER_LOCK:
+                    _BROWSER_INSTALL['log_tail'] = list(tail)
+                    _BROWSER_INSTALL['message'] = line[:120]
+            rc = proc.wait()
+            with _CACHE_LOCK:
+                _ENV_CACHE['browser'] = detect_browser()
+            with _BROWSER_LOCK:
+                if rc == 0:
+                    _BROWSER_INSTALL['state'] = 'ok'
+                    _BROWSER_INSTALL['message'] = ok_msg
+                else:
+                    _BROWSER_INSTALL['state'] = 'error'
+                    _BROWSER_INSTALL['message'] = f'安装失败（退出码 {rc}），请查看下方日志'
+        except Exception as e:
+            logger.exception('自动安装浏览器依赖失败: %s', e)
+            with _BROWSER_LOCK:
+                _BROWSER_INSTALL['state'] = 'error'
+                _BROWSER_INSTALL['message'] = f'安装失败: {e}'
+
+    threading.Thread(target=_run, daemon=True).start()
+    return True, start_msg

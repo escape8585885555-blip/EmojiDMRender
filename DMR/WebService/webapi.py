@@ -124,9 +124,11 @@ from DMR.utils.bili_season import list_seasons, list_zones, sync_section_episode
 from DMR.utils.session_record import encode_dt, humanize_dt
 from DMR.Login import CookieManager
 from DMR.utils.env_check import (
+    get_browser_install_status,
     get_env_status,
     get_ffmpeg_install_status,
     get_gpu_install_status,
+    start_browser_install,
     start_ffmpeg_install,
     start_gpu_install,
 )
@@ -744,6 +746,17 @@ class WebApi:
         @self.login_required
         def env_install_gpu_status_api():
             return get_gpu_install_status()
+
+        @app.route('/api/env/install_browser', methods=['POST'])
+        @self.login_required
+        def env_install_browser_api():
+            ok, message = start_browser_install()
+            return {'ok': ok, 'message': message, 'status': get_browser_install_status()}
+
+        @app.route('/api/env/install_browser_status')
+        @self.login_required
+        def env_install_browser_status_api():
+            return get_browser_install_status()
 
         def _bili_accounts():
             return [
