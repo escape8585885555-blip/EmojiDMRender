@@ -168,19 +168,77 @@ class douyin(BaseAPI):
                 return False
         return len(self.real_rid) == 19
     
-    def _get_response_douyin(self):
+    def _build_anonymous_headers(self) -> dict:
+        fallback_ttwid = self._extra_cookies.get('ttwid')
+        try:
+            ttwid = douyin_utils.get_ttwid()
+        except Exception as e:
+            if not fallback_ttwid:
+                raise
+            logger.warning(f'抖音{self.web_rid}获取匿名ttwid失败({e})，仅借用配置cookies中的ttwid兜底')
+            ttwid = fallback_ttwid
+        return douyin_utils.get_headers(extra_cookies={'ttwid': ttwid})
+
+    def _fetch_enter_payload(self, headers: dict) -> dict:
         url = 'https://live.douyin.com/webcast/room/web/enter/'
         params = {
             'web_rid': self.web_rid,
         }
-        self.headers = douyin_utils.get_headers(extra_cookies=self._extra_cookies)
         url = douyin_utils.build_request_url(url, query=params)
-        response = self.sess.get(url, headers=self.headers, timeout=5)
+        response = self.sess.get(url, headers=headers, timeout=5)
         response.raise_for_status()
-        data = response.json()['data']
+        return response.json()
+
+    @staticmethod
+    def _extract_room_data(payload: dict) -> tuple:
+        if not isinstance(payload, dict):
+            return None, []
+        data = payload.get('data')
+        if not isinstance(data, dict):
+            return None, []
+        rooms = data.get('data')
+        if not isinstance(rooms, list):
+            rooms = []
+        return data, rooms
+
+    @staticmethod
+    def _format_enter_error(payload: dict) -> str:
+        if not isinstance(payload, dict):
+            return f'非预期响应类型={type(payload).__name__}'
+        data = payload.get('data') if isinstance(payload.get('data'), dict) else {}
+        code = payload.get('status_code')
+        msg = (
+            payload.get('status_msg')
+            or payload.get('message')
+            or data.get('prompts')
+            or data.get('message')
+        )
+        return f'status_code={code}, msg={msg}, keys={list(payload)}'
+
+    def _get_response_douyin(self):
+        anon_headers = self._build_anonymous_headers()
+        self.headers = anon_headers
+        payload = self._fetch_enter_payload(anon_headers)
+        data, rooms = self._extract_room_data(payload)
+
+        if not rooms and self._extra_cookies:
+            logger.debug(
+                f'抖音{self.web_rid}匿名态未获取到房间数据({self._format_enter_error(payload)})，'
+                '回退使用douyin_cookies重试一次'
+            )
+            cookie_headers = douyin_utils.get_headers(extra_cookies=self._extra_cookies)
+            self.headers = cookie_headers
+            payload = self._fetch_enter_payload(cookie_headers)
+            data, rooms = self._extract_room_data(payload)
+
+        if not rooms:
+            raise RuntimeError(
+                f'抖音{self.web_rid}房间信息获取失败: {self._format_enter_error(payload)}'
+            )
+
         if not self.real_rid:
             try:
-                self.real_rid = data['data'][0]['id_str']
+                self.real_rid = rooms[0]['id_str']
             except Exception:
                 pass
         return data
