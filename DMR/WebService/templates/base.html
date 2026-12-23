@@ -196,8 +196,9 @@
             min-height: 22px;
           }
           .env-label {
-            width: 64px;
+            width: 76px;
             flex-shrink: 0;
+            white-space: nowrap;
             color: var(--text-muted);
             font-size: 0.82rem;
           }
@@ -205,12 +206,11 @@
             color: var(--text-color);
             font-size: 0.84rem;
             min-width: 0;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
+            line-height: 1.4;
+            word-break: break-word;
           }
           .env-sub {
-            margin-left: 72px;
+            margin-left: 84px;
             font-size: 0.74rem;
             color: var(--text-muted);
             font-family: Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -620,7 +620,7 @@
         </div>
 
         <div id="env-overlay" class="dmr-overlay" style="z-index:1150;" onclick="if(event.target===this)closeEnvModal()">
-            <div class="dmr-modal" role="dialog" aria-modal="true" style="width:480px;max-width:94vw;">
+            <div class="dmr-modal" role="dialog" aria-modal="true" style="width:560px;max-width:94vw;">
                 <div class="dmr-modal-head">
                     <span>运行环境</span>
                 </div>
@@ -887,12 +887,17 @@
                     ? _envBadge('已就绪', 'ok')
                     : (ffRunning ? _envBadge('安装中', 'accent') : _envBadge('缺失', 'err'));
                 var verText = '';
+                var srcText = '';
                 if (item.ready) {
-                    var srcText = _envSourceLabel(item.source);
-                    verText = (item.version ? ('v' + item.version) : '可用') + (srcText ? (' · ' + srcText) : '');
+                    verText = item.version ? ('v' + item.version) : '可用';
+                    srcText = _envSourceLabel(item.source);
                 }
-                var sub = item.ready && item.path
-                    ? '<div class="env-sub" title="' + _envEsc(item.path) + '">' + _envEsc(item.path) + '</div>'
+                var subText = '';
+                if (item.ready) {
+                    subText = [srcText, item.path].filter(Boolean).join(' · ');
+                }
+                var sub = subText
+                    ? '<div class="env-sub" title="' + _envEsc(subText) + '">' + _envEsc(subText) + '</div>'
                     : '';
                 return '<div class="env-row"><div class="env-row-main">'
                     + '<span class="env-label">' + label + '</span>'
@@ -948,8 +953,9 @@
                     '<div class="env-row"><div class="env-row-main"><span class="env-label">显卡</span>'
                     + _envBadge('可用', 'ok')
                     + '<span class="env-value" title="' + _envEsc(gpu.gpu_name) + '">'
-                    + _envEsc(gpu.gpu_name) + (gpu.driver_version ? ' · 驱动 ' + _envEsc(gpu.driver_version) : '')
-                    + '</span></div></div>'
+                    + _envEsc(gpu.gpu_name) + '</span></div>'
+                    + (gpu.driver_version ? '<div class="env-sub">驱动版本 ' + _envEsc(gpu.driver_version) + '</div>' : '')
+                    + '</div>'
                 );
                 gpuRows.push(
                     '<div class="env-row"><div class="env-row-main"><span class="env-label">GPU 依赖</span>'
@@ -965,8 +971,9 @@
                     '<div class="env-row"><div class="env-row-main"><span class="env-label">显卡</span>'
                     + _envBadge('可用', 'ok')
                     + '<span class="env-value" title="' + _envEsc(gpu.gpu_name) + '">'
-                    + _envEsc(gpu.gpu_name) + (gpu.driver_version ? ' · 驱动 ' + _envEsc(gpu.driver_version) : '')
-                    + '</span></div></div>'
+                    + _envEsc(gpu.gpu_name) + '</span></div>'
+                    + (gpu.driver_version ? '<div class="env-sub">驱动版本 ' + _envEsc(gpu.driver_version) + '</div>' : '')
+                    + '</div>'
                 );
                 var miss = gpu.missing_packages || [];
                 gpuRows.push(
@@ -987,7 +994,9 @@
                     gpuRows.push(
                         '<div class="env-row"><div class="env-row-main"><span class="env-label">显卡</span>'
                         + _envBadge('驱动过旧', 'warn')
-                        + '<span class="env-value">' + _envEsc(gpu.gpu_name) + ' · 驱动 ' + _envEsc(gpu.driver_version) + '</span></div></div>'
+                        + '<span class="env-value">' + _envEsc(gpu.gpu_name) + '</span></div>'
+                        + (gpu.driver_version ? '<div class="env-sub">驱动版本 ' + _envEsc(gpu.driver_version) + '</div>' : '')
+                        + '</div>'
                     );
                     gpuHintText = '当前驱动不支持 CUDA 12（需 ≥ 528），请先升级官方驱动。';
                 } else {
