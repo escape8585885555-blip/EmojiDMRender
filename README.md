@@ -27,12 +27,12 @@
 <p align="center"><img src="assets/crop-vip.jpg" width="560" alt="VIP 胶囊高亮效果"></p>
 
 ### 5. 自动字体回退，告别豆腐块 `□`
-当主字体缺少生僻字或楔形文字等冷门字符时，自动检索系统注册表 `FontLink` 与本机已安装字体补全字形，避免出现方框缺字。
+当主字体缺少生僻字或楔形文字等冷门字符时，自动从系统已安装字体中回退补全字形，避免出现方框缺字。
 
 <p align="center"><img src="assets/crop-cuneiform.jpg" width="560" alt="楔形文字等生僻字符自动回退渲染"></p>
 
 ### 6. 全流程自动化与 WebUI 后台
-- **自动后处理**：渲染与转码阶段自动统一 1080p 画布（`rescale_to_1080p`）、像素格式与音频规格，下播后直接无损合片（含少数方向自动重渲染兜底）；支持人脸睁眼抽帧（MediaPipe）或模板叠加封面、B站周期追加分 P 与自动进合集、定时移入回收站。
+- **自动后处理**：自动统一 1080p 画面与音频规格，下播后直接无损合片（支持横竖屏切换兜底）；支持智能人脸抽帧或模板叠加封面、B站周期追加分 P 与自动进合集、定时移入回收站。
 
   <p align="center"><img src="assets/cover-modes.jpg" width="840" alt="三种自动封面模式：抽帧、模板渲染、渲染在抽帧之上"></p>
 
@@ -51,8 +51,8 @@
 | **`ass_render`** | ❌ 退化为 `[文本]` | ❌ 退化为单色线框 | ✅ 矢量框 | 仅需 CPU | 快（8.3x） | 无 N 卡，仅需普通文字弹幕 |
 | **`transcode`** | 纯净无弹幕 | 纯净无弹幕 | 纯净无弹幕 | GPU / CPU | 极快 | 仅需纯净版，或与弹幕引擎组合双出 |
 
-> - 渲染速度为 RTX 4070 Ti SUPER 上 1080p60 1 小时录像实测倍速。
-> - 默认采用重编码 + `rescale_to_1080p: true`，所有引擎自动统一 `yuv420p` 与 `48kHz 双声道 AAC`，避免直播流中途分辨率或参数头跳变导致合并拆段；若仅使用 `transcode` 且追求零重编码，也可在配置中将 `video_codec` / `audio_mode` 设为 `copy`。
+> - 渲染速度为 1080p60 1 小时录像实测参考（RTX 4070 Ti SUPER），实际速度视本机 CPU 与显卡而定。
+> - 默认统一重编码为标准 1080p 规格，避免直播中途分辨率或参数变化导致合片拆段；若仅需无弹幕纯净版且追求零重编码，可将 `engine` 设为 `transcode` 并把 `video_codec` / `audio_mode` 设为 `copy`。
 
 以下为同一视频、同一份弹幕在相同时间点的原始纯净画面与三大引擎渲染效果对比：
 
@@ -65,9 +65,9 @@
 ### 1. 环境要求与安装
 
 - **系统**：Windows x64
-- **Python**：**3.12**（`requirements.txt` 中的核心依赖要求 Python `>= 3.12`，请直接使用 3.12）
-- **FFmpeg**：启动时自动纯本地探测项目 `tools/` 目录与系统 `PATH`，不再在终端阻塞等待回车；如未检测到 `ffmpeg`/`ffprobe`，可直接打开 WebUI 在右上角「**`⋮` → 环境**」中**一键下载安装**（也可手动放置到 `tools/` 或加入 `PATH`）。B站扫码登录与凭证续期已内置纯 Python 实现，**无需再安装 `biliup.exe`**，在 WebUI 弹窗内直接扫码即可
-- **显卡（推荐）**：`requirements.txt` 仅包含轻量基础依赖；如有 NVIDIA 显卡与较新驱动（CUDA 12，驱动版本 ≥ 528），可在 WebUI 右上角「**`⋮` → 环境**」中一键安装 GPU 渲染依赖，或手动执行 `pip install -r requirements-gpu.txt`（无 N 卡可在配置中改用 `engine: cpu_render` 与 `use_gpu_encode: false`）
+- **Python**：**3.12**（请直接使用 3.12）
+- **运行环境（FFmpeg / GPU / 浏览器）**：程序启动时会自动检测 `tools/` 与系统 `PATH` 中的 FFmpeg、显卡及浏览器环境；若有缺失，可在 WebUI 右上角「**`⋮` → 环境**」中**一键安装**（FFmpeg 也可手动放入 `tools/` 目录或加入系统 `PATH`）。各平台账号直接在 WebUI 内扫码登录，无需额外安装 `biliup.exe`。
+- **显卡（推荐）**：`requirements.txt` 仅含基础依赖（不含 GPU 渲染组件）。默认配置启用 `gpu_render`，有 NVIDIA 显卡（驱动版本 ≥ 528）建议在 WebUI「**`⋮` → 环境**」一键安装 GPU 依赖或执行下方第 3 步；未安装时会自动回退到 CPU 渲染（无 N 卡建议在 `configs/global.yml` 中改为 `engine: cpu_render` 与 `use_gpu_encode: false`）。
 
 ```powershell
 # 1. 下载代码并进入项目目录（或从 Releases 下载解压后进入目录）
@@ -78,7 +78,7 @@ cd EmojiDMRender
 py -3.12 -m venv venv
 .\venv\Scripts\python.exe -m pip install -r requirements.txt
 
-# 3. （可选）如有 NVIDIA 显卡并需要使用 gpu_render，也可通过命令行安装 GPU 依赖
+# 3. （有 NVIDIA 显卡推荐）安装 GPU 渲染依赖，也可启动后在 WebUI「⋮ → 环境」一键安装
 .\venv\Scripts\python.exe -m pip install -r requirements-gpu.txt
 ```
 
@@ -90,6 +90,12 @@ py -3.12 -m venv venv
 
 ```yaml
 enable: true
+
+common_event_args:
+  auto_upload: true  # 暂不需要自动投稿可改为 false
+
+merge_args:
+  merge_type: [dm_video]
 
 download_args:
   url: https://live.bilibili.com/123456
@@ -110,7 +116,7 @@ upload_args:
 .\venv\Scripts\python.exe main.py
 ```
 
-启动程序后会自动打开 `http://127.0.0.1:5000`，首次使用建议到「表情」页点一次**检查更新**下载三平台表情包。
+启动程序后会自动打开 `http://127.0.0.1:5000`，首次使用建议到「表情」页，分别切到 **B站 / 抖音 / 斗鱼** 点击**检查更新**下载各平台表情包。
 
 ### 3. 开播手机提醒（Bark，可选）
 
@@ -146,18 +152,18 @@ upload_args:
 
 ```text
 DMR/
-├── Config/              # 三层配置解析、变更对比与快照回滚
-├── Task/                # 直播调度状态机（录播 → 渲染 → 合并 → 上传 → 清理）
-├── Downloader/          # 视频流录制（ffmpeg / streamgears）与弹幕 .jsonl 记录
-├── Render/              # 渲染与转码（FontChain 字体回退、LayoutCompiler、贴图图集、GPU/CPU/ASS/Transcode 引擎）
-├── Merger/              # 同分辨率分段无损拼接与超长切分
-├── Uploader/            # B站 Web 接口（biliwebapi）与 AcFun 投稿
+├── Config/              # 三层配置解析、变更对比与回滚
+├── Task/                # 录播 → 渲染 → 合并 → 上传 → 清理全流程调度
+├── Downloader/          # 直播视频流与弹幕录制
+├── Render/              # 弹幕渲染（GPU / CPU / ASS）与纯净转码
+├── Merger/              # 同规格分段无损合并与超长切分
+├── Uploader/            # B站与 AcFun 自动投稿
 ├── Cleaner/             # 延迟移动、删除与移入回收站
-├── Cover/               # 封面抽帧（MediaPipe）与 Pillow 模板渲染
-├── LiveAPI/             # B站 / 抖音 / 斗鱼直播间状态与弹幕协议适配
-├── Login/               # Cookie 管理、浏览器扫码与斗鱼换票续期
+├── Cover/               # 封面智能抽帧与模板生成
+├── LiveAPI/             # B站 / 抖音 / 斗鱼直播间状态与弹幕接入
+├── Login/               # Cookie 管理、多平台扫码登录与凭证续期
 ├── EmojiPack/           # 三平台表情包增量同步
-└── WebService/          # Flask WebUI 后台
+└── WebService/          # WebUI 管理后台
 ```
 
 </details>
