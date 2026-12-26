@@ -171,8 +171,8 @@ download_args:
       #           如果你明确希望成片视频里不出现礼物/SC/上舰，可以在此删除对应项，或在 render_args 里单独关闭显示。
       #   - 三平台支持情况：
       #       B站：完整支持 danmaku / gift / superchat / member
-      #       抖音：支持 danmaku / gift / superchat；不支持 member（会员/星守护等，写了也无事件）
-      #       斗鱼：仅支持 danmaku / gift；无 superchat 且不支持 member（留着无害，但不会产出对应事件）
+      #       抖音：支持 danmaku / gift / member（星守护）；无 superchat（留着无害，但不会产出对应事件）
+      #       斗鱼：支持 danmaku / gift / member（钻石粉丝）；无 superchat（留着无害，但不会产出对应事件）
       record_types: [danmaku, gift, superchat, member]
       # 高级弹幕录制参数
       advanced_args:
