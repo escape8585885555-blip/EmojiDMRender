@@ -30,6 +30,7 @@ import av
 import numpy as np
 
 from ..core.base import RenderInputError, RenderStopped
+from ..core.qos import thread_efficiency_mode
 
 logger = logging.getLogger(__name__)
 
@@ -335,7 +336,8 @@ class AudioJob:
 
     def _run(self, **kwargs):
         try:
-            self.content_end = render_audio(**kwargs)
+            with thread_efficiency_mode():
+                self.content_end = render_audio(**kwargs)
         except BaseException as error:
             self.error = error
             timeline = kwargs.get("timeline")

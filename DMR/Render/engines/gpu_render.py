@@ -25,6 +25,7 @@ from ..layout.models import RenderEvent
 from ..core.resolution import resolve_output_fps, resolve_render_canvas, fit_canvas
 from ..core.base import BaseRender, RenderInputError, RenderStopped
 from ..core.encoding import parse_bitrate, resolve_encoding
+from ..core.qos import thread_efficiency_mode
 from .av_timeline import MAX_TIMESTAMP_GAP, AudioJob, SharedTimeline, mux_streams
 from ..sprite.atlas import (
     EventScanner,
@@ -54,14 +55,26 @@ AV_DURATION_FAIL_SECONDS = MAX_TIMESTAMP_GAP
 PLAN_KERNEL = r"""
 extern "C" __global__
 void blend_plan(unsigned char* y, unsigned char* uv, int width, int height,
+                int ux0, int uy0, int ux1, int uy1,
                 const int* metadata, int metadata_stride, int count,
                 const unsigned char* sy, const unsigned char* su,
                 const unsigned char* sv, const unsigned char* sa) {
-    int ux = blockIdx.x * blockDim.x + threadIdx.x;
-    int uy = blockIdx.y * blockDim.y + threadIdx.y;
-    if (ux >= width / 2 || uy >= height / 2) return;
+    int ux = ux0 + blockIdx.x * blockDim.x + threadIdx.x;
+    int uy = uy0 + blockIdx.y * blockDim.y + threadIdx.y;
+    if (ux >= ux1 || uy >= uy1) return;
     int x0 = ux * 2;
     int y0 = uy * 2;
+    bool hit = false;
+    for (int event = 0; event < count; ++event) {
+        const int* item = metadata + event * metadata_stride;
+        if (item[3] > 0 && item[4] > 0 &&
+            x0 + 1 >= item[0] && x0 < item[0] + item[3] &&
+            y0 + 1 >= item[1] && y0 < item[1] + item[4]) {
+            hit = true;
+            break;
+        }
+    }
+    if (!hit) return;
     for (int dy = 0; dy < 2; ++dy) {
         for (int dx = 0; dx < 2; ++dx) {
             int x = x0 + dx;
@@ -725,6 +738,10 @@ class SpriteCompositor:
         self._ensure_metadata(count, slot_index)
         host_metadata = self.metadata_host[slot_index % RING_SLOTS]
         device_metadata = self.metadata_device[slot_index % RING_SLOTS]
+        min_x = self.width
+        min_y = self.height
+        max_x = 0
+        max_y = 0
         for index, item in enumerate(active):
             event, x, y, alpha = item
             host_metadata[index] = (
@@ -735,18 +752,45 @@ class SpriteCompositor:
                 event.height,
                 alpha,
             )
+            ex0 = max(0, x)
+            ey0 = max(0, y)
+            ex1 = min(self.width, x + event.width)
+            ey1 = min(self.height, y + event.height)
+            if ex0 < ex1 and ey0 < ey1:
+                if ex0 < min_x:
+                    min_x = ex0
+                if ey0 < min_y:
+                    min_y = ey0
+                if ex1 > max_x:
+                    max_x = ex1
+                if ey1 > max_y:
+                    max_y = ey1
+        if min_x >= max_x or min_y >= max_y:
+            return count
+        ux0 = min_x // 2
+        uy0 = min_y // 2
+        ux1 = min(self.width // 2, (max_x + 1) // 2)
+        uy1 = min(self.height // 2, (max_y + 1) // 2)
+        span_ux = ux1 - ux0
+        span_uy = uy1 - uy0
+        if span_ux <= 0 or span_uy <= 0:
+            return count
         # FrameRing.acquire has already waited for this slot's previous Encode
         # copy, so reusing this host/device metadata pair cannot race H2D.
         device_metadata[:count].set(host_metadata[:count])
         metadata = device_metadata
         self.kernel(
-            ((self.width // 2 + 31) // 32, (self.height // 2 + 7) // 8),
+            ((span_ux + 31) // 32, (span_uy + 7) // 8),
             (32, 8),
             (
                 frame.y.reshape(-1),
                 frame.uv.reshape(-1),
                 self.cupy.int32(self.width),
                 self.cupy.int32(self.height),
+                self.cupy.int32(ux0),
+                self.cupy.int32(uy0),
+                self.cupy.int32(ux1),
+                self.cupy.int32(uy1),
                 metadata,
                 self.cupy.int32(METADATA_FIELDS),
                 self.cupy.int32(count),
@@ -1088,6 +1132,13 @@ def log_render_start(video, source, plan, frame_rate, duration, kwargs) -> None:
 
 def render_one(video: Any, output: str, progress_cb=None, stop_event=None, **kwargs):
     """Render atomically; cancellation leaves no incomplete output."""
+    with thread_efficiency_mode():
+        return _render_one_impl(
+            video, output, progress_cb=progress_cb, stop_event=stop_event, **kwargs
+        )
+
+
+def _render_one_impl(video: Any, output: str, progress_cb=None, stop_event=None, **kwargs):
     check_stop(stop_event)
     source = pathlib.Path(getattr(video, "path", video))
     destination = pathlib.Path(output)
