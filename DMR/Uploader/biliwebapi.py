@@ -362,11 +362,13 @@ class BiliWebApi:
             if period in ('monthly', 'daily') and kwargs.get('output_dir'):
                 existing = read_period_bvid(kwargs['output_dir'], (session or {}).get('stime'),
                                             period=period, account=kwargs.get('account'))
+                account = kwargs.get('account')
+                account_tag = f'[{account}] ' if account else ''
                 if existing:
                     videos = Data(bvid=existing)
-                    logger.info(f"[账号{kwargs.get('account')}] 追加模式({period})：检测到已有稿件 {existing}，将追加")
+                    logger.info(f"{account_tag}追加模式({period})：检测到已有稿件 {existing}，将追加")
                 else:
-                    logger.info(f"[账号{kwargs.get('account')}] 追加模式({period})：暂无稿件，将创建新稿件")
+                    logger.info(f"{account_tag}追加模式({period})：暂无稿件，将创建新稿件")
         if not videos:
             is_new = True
             existing_count = 0

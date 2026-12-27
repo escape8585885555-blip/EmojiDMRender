@@ -360,8 +360,17 @@ class LiveEvents(BaseEvents): # 被 class ReplayTask()初始化
 
         return self.reconcile(video.group_id)
 
+    @staticmethod
+    def _upload_account_tag(message: PipeMessage) -> str:
+        data = message.data if isinstance(message.data, dict) else {}
+        cfg = data.get('config') if isinstance(data.get('config'), dict) else {}
+        args = cfg.get('args') if isinstance(cfg.get('args'), dict) else {}
+        account = args.get('account')
+        return f'[{account}] ' if account else ''
+
     def onUploadEnd(self, message:PipeMessage):
-        self.logger.info(f'{self.name}: {message.msg}.')
+        account_tag = self._upload_account_tag(message)
+        self.logger.info(f'{account_tag}{self.name}: {message.msg}.')
 
         target_group_id = None
         request_id = message.request_id
@@ -804,7 +813,8 @@ class LiveEvents(BaseEvents): # 被 class ReplayTask()初始化
 
     def onUploadError(self, message:PipeMessage):
         """上传失败（含手动停止）转人工：挂起此段，详情交 WebUI。"""
-        self.logger.info(f'{self.name}: {message.msg}')
+        account_tag = self._upload_account_tag(message)
+        self.logger.info(f'{account_tag}{self.name}: {message.msg}')
         locs = self._locate_all_by_request(message.request_id)
         if not locs:
             return []

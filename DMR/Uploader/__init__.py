@@ -412,8 +412,10 @@ class Uploader():
         if not output_dir or not stime:
             return
         try:
-            write_period_bvid(output_dir, stime, bvid, period=period, account=args.get('account'))
-            self.logger.info(f"独立重试上传成功，已补写 {period} bvid 历史: {bvid}")
+            account = args.get('account')
+            account_tag = f'[{account}] ' if account else ''
+            write_period_bvid(output_dir, stime, bvid, period=period, account=account)
+            self.logger.info(f"{account_tag}独立重试上传成功，已补写 {period} bvid 历史: {bvid}")
         except Exception as e:
             self.logger.error(f"独立重试补写 bvid 历史失败: {e}")
 
@@ -475,6 +477,13 @@ class Uploader():
                     )
 
         if status not in ('cancelled', 'error') and is_independent:
+            args = task.get('args') if isinstance(task.get('args'), dict) else {}
+            account = args.get('account')
+            account_tag = f'[{account}] ' if account else ''
+            files = task.get('files') or []
+            taskname = (getattr(files[0], 'taskname', None) if files else None) or str(task.get('source', '')).split('/', 1)[-1]
+            prefix = f'{account_tag}{taskname}: ' if taskname else account_tag
+            self.logger.info(f"{prefix}视频 {[f.path for f in files]} 上传完成: {desc}.")
             self._record_independent_bvid(task, str(desc))
 
     def _sleep_interruptible(self, task: dict, seconds: float) -> bool:
