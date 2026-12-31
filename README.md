@@ -60,6 +60,23 @@
 
 ---
 
+### 竖屏公屏（可选）
+
+在现有的 `render_args.danmaku` 下把 `layout` 改成 `chat`，就能在画面下方按“昵称：消息”显示弹幕。默认仍是 `r2l`，不会根据视频方向自动切换。
+
+```yaml
+render_args:
+  danmaku:
+    layout: chat
+    fontsize: 36
+    vertical_ratio: 0.3
+    chat_duration: 6
+    margin_bottom: 60px
+    margin_x: 16px
+```
+
+新消息每 160 毫秒合批上推，旧消息在公屏顶部逐渐淡出，安静时最多保留 `chat_duration` 秒。公屏为开启的卡片预留相应侧的宽度，即使暂时没有礼物也不会左右跳动。想贴近左侧，可以关闭左侧卡片或把它们放在右侧。长消息按单行宽度截短并显示省略号，密集时优先显示最近的消息，原始事件文件不变。
+
 ## 三、安装与使用
 
 ### 1. 环境要求与安装

@@ -12,6 +12,7 @@ from datetime import datetime
 from os.path import exists
 
 from DMR.utils import *
+from ..layout.models import chat_alpha
 from ..core.base import BaseRender
 from ..core.encoding import resolve_encoding
 from ..core.ffmpeg import RawFFmpegRender
@@ -162,6 +163,12 @@ def _line_dialogues(event: dict) -> list[str]:
         t0, t1 = float(first[0]), float(second[0])
         if t1 <= t0:
             continue
+        fade = ""
+        motion = visual.get("motion") or {}
+        if "chat_top" in motion:
+            a, b = (round(255 * (1 - chat_alpha(motion, p[2]))) for p in (first, second))
+            ms = max(1, round((t1 - t0) * 1000))
+            fade = f"\\fade({a},{b},{b},0,{ms},{ms},{ms})"
         if pill:
             border = float(pill.get("border", 2) or 2)
             pill_color = _bgr(pill.get("color", "#FFC0CB"), "FFC0CB")
@@ -170,7 +177,7 @@ def _line_dialogues(event: dict) -> list[str]:
             )
             tags = (
                 "\\an7\\p1"
-                + _position_tag(first, second)
+                + fade + _position_tag(first, second)
                 + f"\\1a&HFF&\\3c&H{pill_color}&\\bord{border:g}\\shad0"
             )
             result.append(
@@ -181,7 +188,7 @@ def _line_dialogues(event: dict) -> list[str]:
         else:
             text_offset_x = 0.0
             text_offset_y = 0.0
-        tags = text_tags + _position_tag(first, second, text_offset_x, text_offset_y)
+        tags = text_tags + fade + _position_tag(first, second, text_offset_x, text_offset_y)
         result.append(
             _dialogue(
                 t0,

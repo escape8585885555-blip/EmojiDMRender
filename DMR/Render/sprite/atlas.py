@@ -21,7 +21,7 @@ from ..core.font import (
     resolve_layout_engine,
 )
 from ..core.log import format_hms
-from ..layout.models import RenderEvent, event_track
+from ..layout.models import RenderEvent, chat_alpha, event_track
 from .factory import SpriteFactory, load_pack
 from .panel import draw_panel, parse_color, rgba_to_yuv
 
@@ -304,7 +304,10 @@ class EventScanner:
             event = self.events[index]
             position = self._position(index, timestamp)
             if position is not None:
-                alpha = slide_alpha(event.motion, position[0])
+                if "chat_top" in event.motion:
+                    alpha = chat_alpha(event.motion, position[1])
+                else:
+                    alpha = slide_alpha(event.motion, position[0])
                 visible.append(
                     (event, position[0], position[1], int(round(alpha * 255)))
                 )

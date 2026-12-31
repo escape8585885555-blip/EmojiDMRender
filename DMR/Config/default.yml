@@ -249,13 +249,19 @@ render_args:
   #     填 fonts/NotoColorEmoji.ttf 或 fonts/Noto-3D-128.ttf
   emoji_font: Segoe UI Emoji
 
-  # ============ 1. 顶部滚动弹幕（仅弹幕引擎使用，transcode 自动忽略） ============
+  # ============ 1. 普通弹幕（仅弹幕引擎使用，transcode 自动忽略） ============
   danmaku:
     # 是否渲染普通弹幕
     enable: true
+    # r2l 从右向左滚动，chat 在底部显示昵称和消息，新消息将旧消息向上推
+    layout: r2l
+    # 以下三项仅用于 chat 公屏，停留时间单位为秒
+    chat_duration: 6
+    margin_bottom: 10px
+    margin_x: 10px
     # 滚动速度（画布像素/秒），240 约等于 8 秒横穿 1920px 横屏（推荐 240）
     speed: 240
-    # 滚动弹幕区占屏幕上方垂直高度比例（0~1，推荐 0.3 表示占上方 30%）
+    # 弹幕区占画面高度的比例（0~1，默认 30%，r2l 从上方、chat 从下方开始计算）
     vertical_ratio: 0.3
     # 距离屏幕顶部的边距
     margin_top: 10px

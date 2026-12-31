@@ -9,6 +9,7 @@ import re
 import tempfile
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from itertools import groupby
 
 from DMR.utils import replace_keywords
 
@@ -19,6 +20,7 @@ from ..sprite.factory import PillowText, SpriteFactory, load_pack
 from .models import (
     LayoutState,
     RenderPlan,
+    TRACK_CHAT,
     TRACK_R2L,
     TRACK_SLIDE_LEFT,
     TRACK_SLIDE_RIGHT,
@@ -470,6 +472,28 @@ def _cut_path(path: list, timestamp: float) -> list:
     return result
 
 
+def _push_chat_row(event, start, duration, distance):
+    """Split at the fade boundary so ASS and the sprite scanner agree."""
+    motion = event["visual"]["motion"]
+    top = motion["chat_top"]
+    path = _cut_path(event["path"], start)
+    _, x, y = path[-1]
+    end = _path_end(event)
+    target = y - distance
+    fade_start = top + motion["fade_height"]
+    if target < fade_start < y:
+        at = start + duration * (y - fade_start) / distance
+        _append_point(path, [at, x, fade_start])
+    if target <= top:
+        exit_at = start + duration * (y - top) / distance
+        _append_point(path, [exit_at, x, top])
+        end = min(end, exit_at)
+    else:
+        _append_point(path, [start + duration, x, target])
+        _append_point(path, [end, x, target])
+    event["path"] = _cut_path(path, end) if end < path[-1][0] else path
+
+
 def _clip_path(path: list, start: float, end: float) -> list:
     if not path or _path_end({"path": path}) <= start or _path_start({"path": path}) >= end:
         return []
@@ -549,7 +573,7 @@ class LayoutCompiler:
         )
         self._compile_records(context)
         return self._finalize_compile(
-            context, context["new_r2l"], context["new_panels"]
+            context, context["new_lines"], context["new_panels"]
         )
 
     def _prepare_compile_context(
@@ -569,7 +593,7 @@ class LayoutCompiler:
             "header": header,
             "records": records,
             "stats": CompileStats(),
-            "new_r2l": [],
+            "new_lines": [],
             "new_panels": {
                 TRACK_SLIDE_LEFT: [],
                 TRACK_SLIDE_RIGHT: [],
@@ -577,6 +601,9 @@ class LayoutCompiler:
         }
         context.update(self._resolve_segment(video, header, previous_state))
         context.update(self._build_render_context(header))
+        if context["event_tracks"]["danmaku"] == TRACK_CHAT:
+            context["stats"].track_stats[TRACK_CHAT] = {"accepted": 0, "dropped": 0}
+            context["chat_x"], context["chat_width"] = self._chat_area(context)
         ordered_records = sorted(
             records,
             key=lambda item: (float(item.get("received_at", 0) or 0), item["_line"]),
@@ -649,13 +676,13 @@ class LayoutCompiler:
             "member": member_render,
         }
         event_tracks = {
-            "danmaku": TRACK_R2L,
+            "danmaku": TRACK_CHAT if dan_render.get("layout") == "chat" else TRACK_R2L,
             "superchat": _resolve_card_side(sc_render, "left"),
             "gift": _resolve_card_side(gift_render, "right"),
             "member": _resolve_card_side(member_render, "right"),
         }
         track_renders = {
-            TRACK_R2L: dan_render,
+            event_tracks["danmaku"]: dan_render,
             TRACK_SLIDE_LEFT: slide_left_render,
             TRACK_SLIDE_RIGHT: slide_right_render,
         }
@@ -749,7 +776,7 @@ class LayoutCompiler:
                 record=record,
                 event_id=event_id,
                 start_at=start_at,
-                width=context["width"],
+                width=context.get("chat_width", context["width"]),
                 height=context["height"],
                 dan_render=context["dan_render"],
                 style=context["style"],
@@ -765,7 +792,7 @@ class LayoutCompiler:
             if prepared is None:
                 stats.dropped(event_track)
             else:
-                context["new_r2l"].append(prepared)
+                context["new_lines"].append(prepared)
             return
         if event_type == "gift":
             panels = self._compile_gift(
@@ -830,13 +857,73 @@ class LayoutCompiler:
         context["new_panels"][event_track].append(panel)
         context["stats"].accepted(event_track)
 
-    def _layout_tracks(self, context: dict):
+    @staticmethod
+    def _chat_area(context):
+        # Reserve enabled card lanes even between gifts to keep the chat anchored.
+        width = context["width"]
+        margin = max(0, _pixels(context["dan_render"].get("margin_x"), 10))
+        edges = {TRACK_SLIDE_LEFT: margin, TRACK_SLIDE_RIGHT: margin}
+        for kind, track in context["event_tracks"].items():
+            if track not in edges or kind not in context["included_events"]:
+                continue
+            if context["event_configs"][kind].get("enable", True) is False:
+                continue
+            cfg = context["track_renders"][track]
+            lane = _panel_width(width, cfg.get("width", "25%"))
+            edges[track] = margin + max(0, _pixels(cfg.get("margin_x"), 10)) + lane
+        return edges[TRACK_SLIDE_LEFT], width - sum(edges.values())
+
+    @staticmethod
+    def _layout_chat(context):
+        cfg = context["dan_render"]
+        x = context["chat_x"]
+        gap = max(0, _pixels(cfg.get("vertical_gap"), 10))
+        bottom = context["height"] - max(0, _pixels(cfg.get("margin_bottom"), 10))
+        top = max(0, bottom - context["height"] * float(cfg.get("vertical_ratio", 0.3)))
+        lifetime = max(0.1, float(cfg.get("chat_duration", 6)))
+        events = context["state_events"]
+        active = [e for e in events if e.get("track") == TRACK_CHAT]
+        # A burst shares one push. Reveal the new rows only once the space is free.
+        push = 0.16
+        ready = max((_path_start(e) for e in active), default=context["segment_start"])
+
+        def batch_tick(event):
+            return math.ceil(_path_start(event) / push)
+
+        for tick, batch in groupby(context["new_lines"], batch_tick):
+            start = max(ready, tick * push)
+            active = [e for e in active if _path_end(e) > start]
+            y = bottom
+            rows = []
+            for event in reversed(list(batch)):
+                h = event["bounds"]["height"]
+                if y - h <= top:
+                    context["stats"].dropped(TRACK_CHAT)
+                    continue
+                y -= h
+                rows.append((event, y))
+                y -= gap
+            if not rows:
+                continue
+            ready = start + push if active else start
+            for event in active:
+                _push_chat_row(event, start, push, bottom - y)
+            for event, row_y in reversed(rows):
+                event["visual"]["motion"] = {
+                    "chat_top": top, "fade_height": event["bounds"]["height"],
+                }
+                event["path"] = [[ready, x, row_y], [ready + lifetime, x, row_y]]
+                events.append(event)
+                active.append(event)
+                context["stats"].accepted(TRACK_CHAT)
+
+    def _layout_r2l(self, context):
         state_events = context["state_events"]
         active_r2l = [
             event for event in state_events
             if event.get("track") == TRACK_R2L
         ]
-        for event in sorted(context["new_r2l"], key=lambda item: _path_start(item)):
+        for event in sorted(context["new_lines"], key=lambda item: _path_start(item)):
             if self._place_r2l(
                 event,
                 active_r2l,
@@ -849,6 +936,13 @@ class LayoutCompiler:
                 context["stats"].accepted(TRACK_R2L)
             else:
                 context["stats"].dropped(TRACK_R2L)
+
+    def _layout_tracks(self, context: dict):
+        state_events = context["state_events"]
+        if context["event_tracks"]["danmaku"] == TRACK_CHAT:
+            self._layout_chat(context)
+        else:
+            self._layout_r2l(context)
         next_track_orders = {}
         track_configs = {
             TRACK_SLIDE_LEFT: context["slide_left_render"],
@@ -969,10 +1063,10 @@ class LayoutCompiler:
     def _finalize_compile(
         self,
         context: dict,
-        new_r2l: list,
+        new_lines: list,
         new_panels: dict,
     ) -> LayoutCompileResult:
-        context["new_r2l"] = new_r2l
+        context["new_lines"] = new_lines
         context["new_panels"] = new_panels
         state_events, next_track_orders = self._layout_tracks(context)
         return self._build_result(context, state_events, next_track_orders)
@@ -994,7 +1088,7 @@ class LayoutCompiler:
         emoji_measurer,
         scroll_vertical_gap: float,
     ) -> dict | None:
-        """Compile one scrolling danmaku record without changing placement."""
+        """Compile one danmaku record without changing placement."""
         return self._prepare_line(
             record=record,
             event_id=event_id,
@@ -1254,7 +1348,9 @@ class LayoutCompiler:
             return None
 
         template = dan_render.get("template")
-        text = self._format_template(template, record, content)
+        chat = dan_render.get("layout") == "chat"
+        default_text = f"{uname}：{content}" if chat and uname else content
+        text = self._format_template(template, record, default_text)
         pill = None
         vip_key = uid if uid in vip_map else (uname if uname in vip_map else None)
         if vip_key is not None:
@@ -1275,6 +1371,26 @@ class LayoutCompiler:
             return None
 
         fontsize = int(dan_render.get("fontsize", 36) or 36)
+        if chat:
+            def fits(value):
+                if not pill:
+                    return measure(value) <= width
+                if is_raster:
+                    w, ascent, descent = emoji_measurer.measure_line(value, emoticon)
+                    return pill_box(w, ascent + descent, pill["padding"]).width <= width
+                return pill_box(measure(value), fontsize, pill["padding"]).width <= width
+
+            if not fits(text):
+                if not fits("…"):
+                    return None
+                low, high = 0, len(text)
+                while low + 1 < high:
+                    mid = (low + high) // 2
+                    if fits(text[:mid] + "…"):
+                        low = mid
+                    else:
+                        high = mid
+                text = text[:low] + "…"
         if is_raster:
             content_width, content_ascent, content_descent = emoji_measurer.measure_line(
                 text, emoticon
@@ -1312,7 +1428,7 @@ class LayoutCompiler:
             visual["pill"] = pill
         return {
             "id": event_id,
-            "track": TRACK_R2L,
+            "track": TRACK_CHAT if chat else TRACK_R2L,
             "bounds": {"width": outer_width, "height": line_height},
             "path": [[float(start_at), 0.0, 0.0]],
             "visual": visual,

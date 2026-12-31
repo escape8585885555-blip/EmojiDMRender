@@ -9,6 +9,7 @@ from DMR.utils.utils import atomic_json_dump as _atomic_json_dump
 
 LAYOUT_STATE_SCHEMA_VERSION = 3
 RENDER_PLAN_SCHEMA_VERSION = 1
+TRACK_CHAT = "chat"
 TRACK_R2L = "r2l"
 TRACK_SLIDE_LEFT = "slide_left"
 TRACK_SLIDE_RIGHT = "slide_right"
@@ -18,7 +19,12 @@ EVENT_TRACKS = {
     "gift": TRACK_SLIDE_RIGHT,
     "member": TRACK_SLIDE_RIGHT,
 }
-TRACK_Z_ORDER = {TRACK_SLIDE_LEFT: 0, TRACK_SLIDE_RIGHT: 0, TRACK_R2L: 1}
+TRACK_Z_ORDER = {TRACK_SLIDE_LEFT: 0, TRACK_SLIDE_RIGHT: 0, TRACK_R2L: 1, TRACK_CHAT: 1}
+
+
+def chat_alpha(motion: dict, y: float) -> float:
+    """Fade the last row by position, even when a segment cuts through a push."""
+    return min(1.0, max(0.0, (y - motion["chat_top"]) / motion["fade_height"]))
 
 
 def event_track(event: dict) -> str:
